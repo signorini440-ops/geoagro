@@ -1,0 +1,37 @@
+name: testes
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      codigos:
+        description: "Códigos do CAR (separados por espaço) para gerar fichas"
+        required: false
+        default: "SP-3541406-A8C1EAD4E3314CE4BEA1C5D60BE78F49"
+jobs:
+  testes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python -m pytest -q tests
+  fichas:
+    if: github.event_name == 'workflow_dispatch'
+    needs: testes
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python -m geoagro ${{ github.event.inputs.codigos }} -o saida
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fichas
+          path: saida/

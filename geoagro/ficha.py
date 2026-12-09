@@ -1,0 +1,359 @@
+"""Gera a Ficha do Imóvel (PDF de 2 páginas) a partir do código do CAR."""
+from __future__ import annotations
+
+import datetime as dt
+import json
+import textwrap
+from dataclasses import asdict, dataclass, field
+
+import geopandas as gpd
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt  # noqa: E402
+import numpy as np  # noqa: E402
+import pandas as pd  # noqa: E402
+from matplotlib.backends.backend_pdf import PdfPages  # noqa: E402
+from matplotlib.colors import ListedColormap, BoundaryNorm  # noqa: E402
+
+from . import analise, fontes  # noqa: E402
+
+VERSAO = "0.1"
+MARGEM_GRAUS = 0.01  # ~1 km em volta do imóvel
+
+
+@dataclass
+class Resultado:
+    cod_imovel: str
+    municipio: str
+    uf: str
+    area_declarada_ha: float
+    area_calculada_ha: float
+    modulos_fiscais: float
+    situacao_car: str
+    condicao_car: str
+    gerado_em: str
+    checagens: list = field(default_factory=list)
+    prodes: list = field(default_factory=list)
+    vizinhos: list = field(default_factory=list)
+    ndvi: list = field(default_factory=list)
+    cena: dict | None = None
+    avisos: list = field(default_factory=list)
+
+
+def _tenta(avisos, nome, fn, *a, **k):
+    try:
+        return fn(*a, **k)
+    except fontes.FonteIndisponivel as e:
+        avisos.append(f"{nome}: fonte fora do ar no momento ({str(e)[:80]})")
+        return None
+
+
+def coletar(cod_imovel: str, com_imagem=True):
+    imovel = fontes.car_por_codigo(cod_imovel)
+    p = imovel.iloc[0]
+    minx, miny, maxx, maxy = imovel.total_bounds
+    bbox = (minx - MARGEM_GRAUS, miny - MARGEM_GRAUS, maxx + MARGEM_GRAUS, maxy + MARGEM_GRAUS)
+    bbox_justo = tuple(imovel.total_bounds)
+    avisos: list[str] = []
+
+    camadas = {}
+    for nome, svc in fontes.CAMADAS_RESTRICAO.items():
+        camadas[nome] = _tenta(avisos, nome, fontes.arcgis, svc, bbox_justo)
+    prodes_gdf = _tenta(avisos, "PRODES", fontes.prodes, bbox_justo)
+    vizinhos = _tenta(avisos, "CAR vizinhos", fontes.car_vizinhos, bbox, p["uf"], p["cod_imovel"])
+    rios = _tenta(avisos, "Rios", fontes.rios, bbox)
+
+    cena = None
+    if com_imagem:
+        try:
+            cena = fontes.sentinel_recente(bbox)
+            if cena is None:
+                avisos.append("Sem imagem Sentinel-2 com pouca nuvem nos últimos 120 dias")
+        except fontes.FonteIndisponivel as e:
+            avisos.append(f"Sentinel-2: {e}")
+
+    return dict(imovel=imovel, bbox=bbox, camadas=camadas, prodes=prodes_gdf,
+                vizinhos=vizinhos, rios=rios, cena=cena, avisos=avisos)
+
+
+def _desc_embargo(row):
+    partes = []
+    if row.get("num_tad"):
+        partes.append(f"TAD {row.get('num_tad')}")
+    if row.get("dat_embargo"):
+        try:
+            partes.append(dt.datetime.fromtimestamp(row["dat_embargo"] / 1000).strftime("%d/%m/%Y"))
+        except (TypeError, ValueError, OSError):
+            pass
+    partes.append(f"{row['area_ha']:.2f} ha")
+    return " · ".join(partes)
+
+
+def _desc_nome(campo_opcoes):
+    def f(row):
+        for c in campo_opcoes:
+            if c in row and isinstance(row[c], str) and row[c]:
+                return f"{row[c]} ({row['area_ha']:.2f} ha)"
+        return f"{row['area_ha']:.2f} ha"
+    return f
+
+
+DESCRITORES = {
+    "Embargo Ibama": _desc_embargo,
+    "Embargo ICMBio": _desc_nome(["num_tei", "numero_emb", "processo"]),
+    "Unidade de conservação federal": _desc_nome(["nomeuc", "nome_uc", "nome"]),
+    "Unidade de conservação estadual": _desc_nome(["nomeuc", "nome_uc", "nome"]),
+    "Terra indígena": _desc_nome(["terrai_nom", "nome"]),
+    "Assentamento INCRA": _desc_nome(["nome_proje", "nome_projeto", "nome"]),
+    "Floresta pública": _desc_nome(["nome", "orgao"]),
+}
+
+
+def analisar(d) -> tuple[Resultado, dict]:
+    imovel = d["imovel"]
+    p = imovel.iloc[0]
+    r = Resultado(
+        cod_imovel=p["cod_imovel"], municipio=p["municipio"], uf=p["uf"],
+        area_declarada_ha=float(p["area"]), area_calculada_ha=float(analise.area_ha(imovel).sum()),
+        modulos_fiscais=float(p["m_fiscal"]),
+        situacao_car={"AT": "Ativo", "PE": "Pendente", "SU": "Suspenso", "CA": "Cancelado"}.get(p["status_imovel"], p["status_imovel"]),
+        condicao_car=p.get("condicao") or "-",
+        gerado_em=dt.datetime.now().strftime("%d/%m/%Y %H:%M"),
+        avisos=list(d["avisos"]),
+    )
+    for nome, camada in d["camadas"].items():
+        # embargos costumam vir como um ponto (círculo minúsculo): qualquer toque conta
+        min_ha = 0.0 if nome.startswith("Embargo") else 0.01
+        c = analise.checar_sobreposicao(nome, imovel, camada, min_ha=min_ha, descrever=DESCRITORES.get(nome))
+        r.checagens.append(asdict(c) | {"situacao": c.situacao})
+
+    extras = {}
+    if d["prodes"] is not None:
+        t = analise.prodes_por_ano(imovel, d["prodes"])
+        r.prodes = t.to_dict("records")
+        c = analise.Checagem("Desmatamento PRODES após jul/2008", True,
+                             int(t["apos_marco_2008"].sum()), float(t.loc[t["apos_marco_2008"], "area_ha"].sum()))
+        c.detalhes = [f"{int(x.ano)}: {x.area_ha:.2f} ha" for x in t[t["apos_marco_2008"]].itertuples()]
+        r.checagens.insert(0, asdict(c) | {"situacao": c.situacao})
+    else:
+        r.checagens.insert(0, asdict(analise.Checagem("Desmatamento PRODES após jul/2008", False)) | {"situacao": "NÃO CONSULTADO"})
+
+    if d["vizinhos"] is not None:
+        v = analise.vizinhos_sobrepostos(imovel, d["vizinhos"])
+        r.vizinhos = v.to_dict("records")
+        c = analise.Checagem("Sobreposição com outro CAR (> 0,1 ha)", True, len(v), float(v["area_ha"].sum()) if len(v) else 0.0)
+        c.detalhes = [f"{x.cod_imovel}: {x.area_ha:.2f} ha ({x.pct:.1f}%)" for x in v.head(6).itertuples()]
+        r.checagens.append(asdict(c) | {"situacao": c.situacao})
+
+    if d["cena"] is not None:
+        from . import imagem
+        cena = d["cena"]
+        r.cena = asdict(cena)
+        try:
+            extras["rgb"] = imagem.rgb(cena, d["bbox"])
+            v, transf, crs = imagem.ndvi(cena, tuple(imovel.total_bounds))
+            m = imagem.mascara_imovel(imovel.geometry.iloc[0], v.shape, transf, crs)
+            vm = np.where(m, v, np.nan)
+            px_ha = abs(transf.a * transf.e) / 10_000
+            r.ndvi = analise.classes_ndvi(vm, px_ha).to_dict("records")
+            extras["ndvi"] = (vm, transf, crs)
+        except Exception as e:  # imagem é complemento: não derruba a ficha
+            r.avisos.append(f"Imagem de satélite não processada: {str(e)[:100]}")
+    return r, extras
+
+
+# ------------------------------------------------------------------ desenho
+VERDE, VERMELHO, CINZA = "#2e7d32", "#c62828", "#757575"
+
+
+def _cabecalho(fig, r: Resultado, pagina):
+    fig.text(0.06, 0.965, "FICHA DO IMÓVEL RURAL", fontsize=15, weight="bold")
+    fig.text(0.94, 0.965, f"pág. {pagina}/2", fontsize=8, ha="right", color=CINZA)
+    fig.text(0.06, 0.945, f"CAR {r.cod_imovel}", fontsize=8.5, family="monospace")
+    fig.text(0.06, 0.93, f"{r.municipio}/{r.uf} · gerada em {r.gerado_em} · GeoAgro v{VERSAO}",
+             fontsize=8, color=CINZA)
+
+
+def _mapa(ax, d, extras):
+    imovel = d["imovel"]
+    minx, miny, maxx, maxy = d["bbox"]
+    if "rgb" in extras:
+        img, ext, *_ = extras["rgb"]
+        ax.imshow(img, extent=ext, origin="upper")
+    if d["vizinhos"] is not None and not d["vizinhos"].empty:
+        d["vizinhos"].boundary.plot(ax=ax, color="white", linewidth=0.4, alpha=0.7)
+    if d["rios"] is not None and not d["rios"].empty:
+        d["rios"].plot(ax=ax, color="#4fc3f7", linewidth=1.2)
+    if d["prodes"] is not None and not d["prodes"].empty:
+        pr = d["prodes"]
+        pr[pr["year"] >= analise.ANO_MARCO_2008].plot(ax=ax, facecolor="none", edgecolor="#ff1744", linewidth=1, hatch="///")
+    emb = d["camadas"].get("Embargo Ibama")
+    if emb is not None and not emb.empty:
+        emb.plot(ax=ax, facecolor="#ff6d00", alpha=0.45, edgecolor="#ff6d00")
+    imovel.boundary.plot(ax=ax, color="yellow", linewidth=2)
+    ax.set_xlim(minx, maxx)
+    ax.set_ylim(miny, maxy)
+    ax.set_aspect(1 / np.cos(np.radians((miny + maxy) / 2)))
+    ax.tick_params(labelsize=6)
+    ax.set_xlabel("Longitude", fontsize=7)
+    ax.set_ylabel("Latitude", fontsize=7)
+    _escala(ax, minx, maxx, miny, maxy)
+    from matplotlib.lines import Line2D
+    from matplotlib.patches import Patch
+    leg = [Line2D([], [], color="yellow", lw=2, label="Imóvel (CAR)"),
+           Line2D([], [], color="white", lw=0.8, label="Imóveis vizinhos (CAR)"),
+           Line2D([], [], color="#4fc3f7", lw=1.2, label="Rios (base DNIT)"),
+           Patch(facecolor="none", edgecolor="#ff1744", hatch="///", label="Desmatamento PRODES após 2008"),
+           Patch(facecolor="#ff6d00", alpha=0.45, label="Embargo Ibama")]
+    ax.legend(handles=leg, loc="lower left", fontsize=6, framealpha=0.85)
+
+
+def _escala(ax, minx, maxx, miny, maxy):
+    """Barra de escala simples (500 m ou 1 km) no canto inferior direito."""
+    lat = (miny + maxy) / 2
+    m_por_grau = 111_320 * np.cos(np.radians(lat))
+    largura_m = (maxx - minx) * m_por_grau
+    passo = 1000 if largura_m > 4000 else 500
+    dx = passo / m_por_grau
+    x1 = maxx - (maxx - minx) * 0.05
+    y = miny + (maxy - miny) * 0.04
+    ax.plot([x1 - dx, x1], [y, y], color="white", lw=3, solid_capstyle="butt")
+    ax.plot([x1 - dx, x1], [y, y], color="black", lw=1.2, solid_capstyle="butt")
+    ax.text(x1 - dx / 2, y + (maxy - miny) * 0.012, f"{passo // 1000} km" if passo >= 1000 else f"{passo} m",
+            ha="center", fontsize=6.5, color="white", weight="bold")
+
+
+def _semaforo(fig, r: Resultado, y0):
+    fig.text(0.06, y0, "Checagens automáticas", fontsize=11, weight="bold")
+    y = y0 - 0.025
+    for c in r.checagens:
+        cor = CINZA if not c["consultado"] else (VERDE if c["encontrados"] == 0 else VERMELHO)
+        fig.text(0.06, y, "●", color=cor, fontsize=11, va="center")
+        fig.text(0.085, y, c["nome"], fontsize=8.5, va="center")
+        fig.text(0.50, y, c["situacao"], fontsize=8.5, va="center", color=cor, weight="bold")
+        y -= 0.02
+        for det in c.get("detalhes", [])[:3]:
+            fig.text(0.10, y, "– " + det, fontsize=7, va="center", color="#424242")
+            y -= 0.016
+    return y
+
+
+def desenhar(r: Resultado, d, extras, caminho_pdf):
+    with PdfPages(caminho_pdf) as pdf:
+        # ---------------- página 1
+        fig = plt.figure(figsize=(8.27, 11.69))
+        _cabecalho(fig, r, 1)
+        dados = [
+            ("Área declarada no CAR", f"{r.area_declarada_ha:,.2f} ha".replace(",", "X").replace(".", ",").replace("X", ".")),
+            ("Área do polígono (calculada)", f"{r.area_calculada_ha:,.2f} ha".replace(",", "X").replace(".", ",").replace("X", ".")),
+            ("Módulos fiscais", f"{r.modulos_fiscais:.1f}".replace(".", ",")),
+            ("Situação do CAR", r.situacao_car),
+            ("Condição", r.condicao_car),
+        ]
+        y = 0.905
+        for k, v in dados:
+            linhas = textwrap.wrap(str(v), 75) or ["-"]
+            fig.text(0.06, y, k, fontsize=8.5, color=CINZA)
+            for ln in linhas:
+                fig.text(0.36, y, ln, fontsize=8.5)
+                y -= 0.016
+            y -= 0.002
+        ax = fig.add_axes([0.06, 0.40, 0.88, 0.39])
+        _mapa(ax, d, extras)
+        if r.cena:
+            ax.set_title(f"Imagem Sentinel-2 de {dt.date.fromisoformat(r.cena['data']).strftime('%d/%m/%Y')} "
+                         f"({r.cena['nuvens']:.0f}% de nuvem na cena)", fontsize=8)
+        _semaforo(fig, r, 0.37)
+        pdf.savefig(fig)
+        plt.close(fig)
+
+        # ---------------- página 2
+        fig = plt.figure(figsize=(8.27, 11.69))
+        _cabecalho(fig, r, 2)
+        y = 0.90
+        if "ndvi" in extras:
+            vm, transf, crs = extras["ndvi"]
+            ax = fig.add_axes([0.06, 0.55, 0.50, 0.33])
+            cmap = ListedColormap(["#a1887f", "#fff176", "#9ccc65", "#1b5e20"])
+            norm = BoundaryNorm([-1, 0.2, 0.4, 0.6, 1.01], cmap.N)
+            ax.imshow(vm, cmap=cmap, norm=norm, interpolation="nearest")
+            ax.set_axis_off()
+            ax.set_title("Vigor da vegetação hoje (índice NDVI, 10 m)", fontsize=9)
+            fig.text(0.60, 0.86, "Faixa", fontsize=8, weight="bold")
+            fig.text(0.92, 0.86, "ha (%)", fontsize=8, weight="bold", ha="right")
+            yy = 0.84
+            cores = ["#a1887f", "#fff176", "#9ccc65", "#1b5e20"]
+            for cor, row in zip(cores, r.ndvi):
+                fig.text(0.60, yy, "■", color=cor, fontsize=10, va="center")
+                fig.text(0.62, yy, "\n".join(textwrap.wrap(row["faixa"], 28)), fontsize=7, va="center")
+                fig.text(0.92, yy, f"{row['area_ha']:.1f} ({row['pct']:.0f}%)", fontsize=7.5, ha="right", va="center")
+                yy -= 0.04
+            fig.text(0.60, yy - 0.01, "\n".join(textwrap.wrap(
+                "Mede o verde da imagem, não o tipo de uso. Pasto seco e lavoura colhida aparecem como "
+                "vegetação rala. Serve de apoio à análise, não como mapa de uso do solo.", 40)),
+                fontsize=6.5, color=CINZA, va="top")
+            y = 0.51
+        fig.text(0.06, y, "Desmatamento PRODES dentro do imóvel, por ano", fontsize=11, weight="bold")
+        y -= 0.022
+        if r.prodes:
+            for row in r.prodes:
+                marca = "após o marco de jul/2008" if row["apos_marco_2008"] else "antes do marco de 2008"
+                fig.text(0.08, y, f"{row['ano']}", fontsize=8.5)
+                fig.text(0.18, y, f"{row['area_ha']:.2f} ha", fontsize=8.5)
+                fig.text(0.34, y, marca, fontsize=8, color=VERMELHO if row["apos_marco_2008"] else CINZA)
+                y -= 0.017
+        else:
+            fig.text(0.08, y, "Nenhum polígono do PRODES dentro do imóvel." if d["prodes"] is not None
+                     else "PRODES não consultado (fonte fora do ar).", fontsize=8.5)
+            y -= 0.017
+
+        y -= 0.02
+        fig.text(0.06, y, "Fontes consultadas", fontsize=11, weight="bold")
+        y -= 0.02
+        fontes_txt = [
+            "CAR: base pública do SICAR (geoserver.car.gov.br), consultada na data da ficha.",
+            "PRODES Mata Atlântica e Cerrado: INPE/TerraBrasilis. Ano PRODES N = ago/(N-1) a jul/N.",
+            "Embargos Ibama e ICMBio, UCs, terras indígenas, assentamentos INCRA, florestas públicas "
+            "e rios: Ibama (pamgia.ibama.gov.br).",
+            "Imagem: Sentinel-2 nível 2A (ESA/Copernicus), via Earth Search.",
+            "Áreas calculadas em projeção equivalente (Albers, SIRGAS 2000/GRS80).",
+        ]
+        for t in fontes_txt:
+            for linha in textwrap.wrap("• " + t, 110):
+                fig.text(0.06, y, linha, fontsize=7.5)
+                y -= 0.015
+        if r.avisos:
+            y -= 0.01
+            fig.text(0.06, y, "Avisos desta geração", fontsize=9, weight="bold", color=VERMELHO)
+            y -= 0.018
+            for a in r.avisos:
+                for linha in textwrap.wrap("• " + a, 110):
+                    fig.text(0.06, y, linha, fontsize=7.5, color=VERMELHO)
+                    y -= 0.015
+        aviso = ("Documento de apoio gerado automaticamente a partir de bases públicas. Não é laudo técnico, "
+                 "não substitui vistoria nem a análise de profissional habilitado com ART, e não tem valor "
+                 "jurídico por si só. As bases públicas podem conter erros e defasagens.")
+        fig.text(0.06, 0.04, "\n".join(textwrap.wrap(aviso, 120)), fontsize=7, color=CINZA)
+        pdf.savefig(fig)
+        plt.close(fig)
+
+
+def gerar(cod_imovel: str, caminho_pdf: str, caminho_json: str | None = None, com_imagem=True) -> Resultado:
+    d = coletar(cod_imovel, com_imagem=com_imagem)
+    r, extras = analisar(d)
+    desenhar(r, d, extras, caminho_pdf)
+    if caminho_json:
+        with open(caminho_json, "w", encoding="utf-8") as f:
+            json.dump(asdict(r), f, ensure_ascii=False, indent=2, default=_json_default)
+    return r
+
+
+def _json_default(o):
+    if isinstance(o, (np.integer,)):
+        return int(o)
+    if isinstance(o, (np.floating,)):
+        return float(o)
+    if isinstance(o, (np.bool_,)):
+        return bool(o)
+    return str(o)

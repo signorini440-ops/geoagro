@@ -1,0 +1,221 @@
+"""Acesso às bases públicas (CAR, PRODES, Ibama/ICMBio/INCRA, Sentinel-2).
+
+Cada função devolve um GeoDataFrame em EPSG:4326. Falhas de rede viram
+`FonteIndisponivel`, para a ficha registrar "não consultado" em vez de
+afirmar que não há nada.
+"""
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass
+
+import geopandas as gpd
+import requests
+from shapely.geometry import shape
+
+CAR_WFS = "https://geoserver.car.gov.br/geoserver/sicar/wfs"
+PRODES_WFS = "https://terrabrasilis.dpi.inpe.br/geoserver/{ws}/ows"
+IBAMA = "https://pamgia.ibama.gov.br/server/rest/services/01_Publicacoes_Bases/{svc}/FeatureServer"
+STAC = "https://earth-search.aws.element84.com/v1"
+
+UA = {"User-Agent": "geoagro-ficha/0.1"}
+
+
+class FonteIndisponivel(RuntimeError):
+    pass
+
+
+class _AdaptadorLegado(requests.adapters.HTTPAdapter):
+    """O servidor do CAR só aceita cifras antigas (troca de chave RSA), que o
+    Python bloqueia por padrão. Liberamos só elas, mantendo a verificação do certificado."""
+
+    def _ctx(self):
+        import os
+        import ssl
+
+        import certifi
+        ctx = ssl.create_default_context(cafile=os.environ.get("REQUESTS_CA_BUNDLE") or certifi.where())
+        ctx.set_ciphers("DEFAULT:AES256-GCM-SHA384:AES128-GCM-SHA256:@SECLEVEL=1")
+        return ctx
+
+    def init_poolmanager(self, *a, **k):
+        k["ssl_context"] = self._ctx()
+        return super().init_poolmanager(*a, **k)
+
+    def proxy_manager_for(self, *a, **k):
+        k["ssl_context"] = self._ctx()
+        return super().proxy_manager_for(*a, **k)
+
+
+SESSAO = requests.Session()
+SESSAO.headers.update(UA)
+SESSAO.mount("https://", _AdaptadorLegado())
+
+
+def _get(url, params=None, timeout=90, tentativas=3):
+    erro = None
+    for i in range(tentativas):
+        try:
+            r = SESSAO.get(url, params=params, timeout=timeout)
+            if r.status_code in (429, 502, 503, 504):
+                raise requests.HTTPError(f"HTTP {r.status_code}")
+            r.raise_for_status()
+            return r
+        except (requests.RequestException, ValueError) as e:  # noqa: PERF203
+            erro = e
+            time.sleep(2 * (i + 1))
+    raise FonteIndisponivel(f"{url}: {erro}")
+
+
+def _gdf(geojson) -> gpd.GeoDataFrame:
+    feats = geojson.get("features", [])
+    if not feats:
+        return gpd.GeoDataFrame({"geometry": []}, geometry="geometry", crs=4326)
+    return gpd.GeoDataFrame.from_features(feats, crs=4326)
+
+
+# ---------------------------------------------------------------- CAR
+def car_por_codigo(cod_imovel: str) -> gpd.GeoDataFrame:
+    """Polígono e dados públicos de um imóvel do CAR (ex.: SP-3541406-...)."""
+    cod = cod_imovel.strip().upper()
+    uf = cod.split("-")[0].lower()
+    if len(uf) != 2 or "'" in cod:
+        raise ValueError(f"Código do CAR inválido: {cod_imovel}")
+    r = _get(CAR_WFS, {
+        "service": "WFS", "version": "2.0.0", "request": "GetFeature",
+        "typeNames": f"sicar:sicar_imoveis_{uf}", "outputFormat": "application/json",
+        "CQL_FILTER": f"cod_imovel='{cod}'",
+    })
+    gdf = _gdf(r.json())
+    if gdf.empty:
+        raise LookupError(f"Imóvel {cod} não encontrado na base pública do CAR")
+    return gdf
+
+
+def car_vizinhos(bbox, uf: str, excluir: str | None = None, limite=500) -> gpd.GeoDataFrame:
+    minx, miny, maxx, maxy = bbox
+    r = _get(CAR_WFS, {
+        "service": "WFS", "version": "2.0.0", "request": "GetFeature",
+        "typeNames": f"sicar:sicar_imoveis_{uf.lower()}", "outputFormat": "application/json",
+        "count": limite,
+        "CQL_FILTER": f"BBOX(geo_area_imovel,{minx},{miny},{maxx},{maxy},'CRS:84')",
+    })
+    gdf = _gdf(r.json())
+    if excluir and not gdf.empty:
+        gdf = gdf[gdf["cod_imovel"] != excluir]
+    return gdf
+
+
+# ---------------------------------------------------------------- PRODES
+PRODES_BIOMAS = {
+    "Mata Atlântica": ("prodes-mata-atlantica-nb", "yearly_deforestation"),
+    "Cerrado": ("prodes-cerrado-nb", "yearly_deforestation"),
+    "Amazônia": ("prodes-legal-amz", "yearly_deforestation"),
+    "Caatinga": ("prodes-caatinga-nb", "yearly_deforestation"),
+    "Pantanal": ("prodes-pantanal-nb", "yearly_deforestation"),
+    "Pampa": ("prodes-pampa-nb", "yearly_deforestation"),
+}
+
+
+def prodes(bbox, biomas=("Mata Atlântica", "Cerrado")) -> gpd.GeoDataFrame:
+    """Polígonos de desmatamento anual do PRODES (INPE) na caixa do imóvel."""
+    minx, miny, maxx, maxy = bbox
+    partes = []
+    for bioma in biomas:
+        ws, camada = PRODES_BIOMAS[bioma]
+        r = _get(PRODES_WFS.format(ws=ws), {
+            "service": "WFS", "version": "2.0.0", "request": "GetFeature",
+            "typeNames": f"{ws}:{camada}", "outputFormat": "application/json",
+            "bbox": f"{miny},{minx},{maxy},{maxx},urn:ogc:def:crs:EPSG::4326",
+        })
+        g = _gdf(r.json())
+        if not g.empty:
+            g["bioma"] = bioma
+            partes.append(g)
+    if not partes:
+        return _gdf({})
+    return gpd.GeoDataFrame(
+        __import__("pandas").concat(partes, ignore_index=True), crs=4326)
+
+
+# ---------------------------------------------------------------- Ibama (ArcGIS)
+CAMADAS_RESTRICAO = {
+    "Embargo Ibama": "adm_embargos_ibama_a",
+    "Embargo ICMBio": "adm_embargo_icmbio_a",
+    "Unidade de conservação federal": "lim_unidade_conservacao_a",
+    "Unidade de conservação estadual": "lim_unidade_conservacao_est_a",
+    "Terra indígena": "lim_terra_indigena_a",
+    "Assentamento INCRA": "assentamentos_incra",
+    "Floresta pública": "lim_floresta_publica_a",
+}
+_layer_cache: dict[str, int] = {}
+
+
+def _layer_id(svc: str) -> int:
+    if svc not in _layer_cache:
+        d = _get(IBAMA.format(svc=svc), {"f": "json"}).json()
+        _layer_cache[svc] = d["layers"][0]["id"]
+    return _layer_cache[svc]
+
+
+def arcgis(svc: str, bbox, campos="*") -> gpd.GeoDataFrame:
+    url = IBAMA.format(svc=svc) + f"/{_layer_id(svc)}/query"
+    minx, miny, maxx, maxy = bbox
+    r = _get(url, {
+        "where": "1=1", "geometry": f"{minx},{miny},{maxx},{maxy}",
+        "geometryType": "esriGeometryEnvelope", "inSR": 4326,
+        "spatialRel": "esriSpatialRelIntersects", "outFields": campos,
+        "outSR": 4326, "f": "geojson", "resultRecordCount": 2000,
+    })
+    return _gdf(r.json())
+
+
+def rios(bbox) -> gpd.GeoDataFrame:
+    return arcgis("hid_trecho_drenagem_l", bbox, campos="objectid")
+
+
+# ---------------------------------------------------------------- Sentinel-2
+@dataclass
+class Cena:
+    id: str
+    data: str
+    nuvens: float
+    visual: str  # COG RGB
+    red: str
+    nir: str
+
+
+def sentinel_recente(bbox, dias=120, max_nuvens=20) -> Cena | None:
+    import datetime as dt
+    fim = dt.date.today()
+    ini = fim - dt.timedelta(days=dias)
+    corpo = {
+        "collections": ["sentinel-2-l2a"], "bbox": list(bbox),
+        "datetime": f"{ini}T00:00:00Z/{fim}T23:59:59Z",
+        "query": {"eo:cloud_cover": {"lt": max_nuvens}},
+        "sortby": [{"field": "properties.eo:cloud_cover", "direction": "asc"}],
+        "limit": 20,
+    }
+    try:
+        r = SESSAO.post(f"{STAC}/search", json=corpo, timeout=60)
+        r.raise_for_status()
+    except requests.RequestException as e:
+        raise FonteIndisponivel(f"Sentinel-2: {e}") from e
+    feats = r.json().get("features", [])
+    # a cena precisa cobrir o imóvel inteiro
+    from shapely.geometry import box
+    alvo = box(*bbox)
+    feats = [f for f in feats if shape(f["geometry"]).contains(alvo)]
+    if not feats:
+        return None
+    # prefere a mais recente com até 5% de nuvem; senão, a de menos nuvem
+    limpas = [f for f in feats if f["properties"]["eo:cloud_cover"] <= 5]
+    f = max(limpas, key=_ts) if limpas else min(feats, key=lambda f: f["properties"]["eo:cloud_cover"])
+    a = f["assets"]
+    return Cena(f["id"], f["properties"]["datetime"][:10], f["properties"]["eo:cloud_cover"],
+                a["visual"]["href"], a["red"]["href"], a["nir"]["href"])
+
+
+def _ts(f):
+    import datetime as dt
+    return dt.datetime.fromisoformat(f["properties"]["datetime"].replace("Z", "+00:00")).timestamp()
