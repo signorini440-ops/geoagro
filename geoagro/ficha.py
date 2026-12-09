@@ -143,8 +143,13 @@ def analisar(d) -> tuple[Resultado, dict]:
         v = analise.vizinhos_sobrepostos(imovel, d["vizinhos"])
         r.vizinhos = v.to_dict("records")
         c = analise.Checagem("Sobreposição com outro CAR (> 0,1 ha)", True, len(v), float(v["area_ha"].sum()) if len(v) else 0.0)
-        c.detalhes = [f"{x.cod_imovel}: {x.area_ha:.2f} ha ({x.pct:.1f}%)" for x in v.head(6).itertuples()]
-        r.checagens.append(asdict(c) | {"situacao": c.situacao})
+        c.detalhes = [f"{x.cod_imovel}: {x.area_ha:.2f} ha" for x in v.head(6).itertuples()]
+        sit = c.situacao
+        pct = c.area_ha / r.area_calculada_ha * 100 if r.area_calculada_ha else 0
+        leve = c.encontrados and pct < 1
+        if leve:
+            sit = f"Pequena: {c.area_ha:.2f} ha ({'menos de 0,1' if pct < 0.1 else f'{pct:.1f}'}%), comum em divisas"
+        r.checagens.append(asdict(c) | {"situacao": sit, "leve": bool(leve)})
 
     if d["cena"] is not None:
         from . import imagem
@@ -164,7 +169,7 @@ def analisar(d) -> tuple[Resultado, dict]:
 
 
 # ------------------------------------------------------------------ desenho
-VERDE, VERMELHO, CINZA = "#2e7d32", "#c62828", "#757575"
+VERDE, VERMELHO, CINZA, AMARELO = "#2e7d32", "#c62828", "#757575", "#ef6c00"
 
 
 def _cabecalho(fig, r: Resultado, pagina):
@@ -228,7 +233,7 @@ def _semaforo(fig, r: Resultado, y0):
     fig.text(0.06, y0, "Checagens automáticas", fontsize=11, weight="bold")
     y = y0 - 0.025
     for c in r.checagens:
-        cor = CINZA if not c["consultado"] else (VERDE if c["encontrados"] == 0 else VERMELHO)
+        cor = CINZA if not c["consultado"] else (VERDE if c["encontrados"] == 0 else (AMARELO if c.get("leve") else VERMELHO))
         fig.text(0.06, y, "●", color=cor, fontsize=11, va="center")
         fig.text(0.085, y, c["nome"], fontsize=8.5, va="center")
         fig.text(0.50, y, c["situacao"], fontsize=8.5, va="center", color=cor, weight="bold")
