@@ -137,3 +137,15 @@ def test_pagina_2008_desenha(imovel, tmp_path):
     pdf = tmp_path / "f.pdf"
     ficha.desenhar(r, d, extras, pdf)
     assert pdf.stat().st_size > 10_000
+
+
+def test_linha_de_comando_continua_apos_avisos(monkeypatch, tmp_path, capsys):
+    from geoagro import __main__ as cli
+    chamadas = []
+
+    def falso(cod, pdf, js, com_imagem=True):
+        chamadas.append(cod)
+        return ficha.Resultado(cod, "X", "SP", 1, 1, 1, "Ativo", "-", "agora", avisos=["um aviso"])
+    monkeypatch.setattr(cli, "gerar", falso)
+    assert cli.main(["A", "B", "-o", str(tmp_path)]) == 0
+    assert chamadas == ["A", "B"]
