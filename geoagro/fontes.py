@@ -52,7 +52,7 @@ SESSAO.headers.update(UA)
 SESSAO.mount("https://", _AdaptadorLegado())
 
 
-def _get(url, params=None, timeout=90, tentativas=3):
+def _get(url, params=None, timeout=90, tentativas=4):
     erro = None
     for i in range(tentativas):
         try:
@@ -63,7 +63,7 @@ def _get(url, params=None, timeout=90, tentativas=3):
             return r
         except (requests.RequestException, ValueError) as e:  # noqa: PERF203
             erro = e
-            time.sleep(2 * (i + 1))
+            time.sleep(5 * (i + 1))
     raise FonteIndisponivel(f"{url}: {erro}")
 
 
@@ -234,6 +234,19 @@ class CenaLandsat:
     bandas: dict  # red, green, blue, nir08, qa_pixel -> href assinado
 
 
+_token_cache: dict = {}
+
+
+def _token_pc() -> str:
+    """Senha temporária (válida ~1 h) para ler as imagens do Planetary Computer."""
+    if "t" not in _token_cache:
+        dados = _get(PC_SAS, timeout=30, tentativas=5).json()
+        if "token" not in dados:
+            raise FonteIndisponivel(f"Planetary Computer recusou a senha: {str(dados)[:80]}")
+        _token_cache["t"] = dados["token"]
+    return _token_cache["t"]
+
+
 def landsat_seca(bbox, ano: int, plataformas=None, max_nuvens=10) -> CenaLandsat | None:
     """Cena Landsat da estação seca (jun-set) do ano pedido, cobrindo o imóvel.
 
@@ -250,7 +263,7 @@ def landsat_seca(bbox, ano: int, plataformas=None, max_nuvens=10) -> CenaLandsat
     try:
         r = SESSAO.post(f"{PC_STAC}/search", json=corpo, timeout=60)
         r.raise_for_status()
-        token = SESSAO.get(PC_SAS, timeout=30).json()["token"]
+        token = _token_pc()
     except (requests.RequestException, KeyError, ValueError) as e:
         raise FonteIndisponivel(f"Landsat {ano}: {e}") from e
     from shapely.geometry import box
