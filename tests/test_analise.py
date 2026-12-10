@@ -97,3 +97,43 @@ def test_codigo_car_invalido():
     from geoagro import fontes
     with pytest.raises(ValueError):
         fontes.car_por_codigo("SP-123' OR '1'='1")
+
+
+def test_comparacao_2008_conta_perda_e_ganho():
+    antes = np.array([[0.8, 0.8, 0.2, np.nan], [0.7, 0.3, 0.3, 0.9]])
+    depois = np.array([[0.8, 0.2, 0.7, 0.9], [np.nan, 0.3, 0.3, 0.9]])
+    c = analise.comparar_vegetacao(antes, depois, pixel_ha=0.09)
+    # pixels válidos nos dois: 6 de 8
+    assert c["densa_antes_ha"] == pytest.approx(3 * 0.09)   # 0.8, 0.8, 0.9
+    assert c["densa_depois_ha"] == pytest.approx(3 * 0.09)  # 0.8, 0.7, 0.9
+    assert c["perda_ha"] == pytest.approx(0.09)
+    assert c["ganho_ha"] == pytest.approx(0.09)
+    assert c["sem_dado_pct"] == pytest.approx(25)
+
+
+def test_comparacao_respeita_limite_do_imovel():
+    antes = np.full((2, 2), 0.8)
+    depois = np.full((2, 2), 0.1)
+    dentro = np.array([[True, False], [False, False]])
+    c = analise.comparar_vegetacao(antes, depois, 1.0, dentro=dentro)
+    assert c["perda_ha"] == 1.0
+    assert c["sem_dado_pct"] == 0
+
+
+def test_pagina_2008_desenha(imovel, tmp_path):
+    import rasterio
+    t = rasterio.Affine(0.0003, 0, X0 - 0.001, 0, -0.0003, Y0 + DY + 0.001)
+    shp = (int((DY + 0.002) / 0.0003), int((DX + 0.002) / 0.0003))
+    ndvi_a = np.full(shp, 0.8)
+    ndvi_b = ndvi_a.copy(); ndvi_b[: shp[0] // 2] = 0.2
+    a = dict(rgb=np.zeros((*shp, 3), "uint8"), ndvi=ndvi_a, transform=t, crs="EPSG:4326", shape=shp)
+    b = dict(a, ndvi=ndvi_b)
+    d = dict(imovel=imovel, bbox=(X0 - 0.01, Y0 - 0.01, X0 + DX + 0.01, Y0 + DY + 0.01),
+             camadas={}, prodes=None, vizinhos=None, rios=None, cena=None, avisos=[])
+    r, extras = ficha.analisar(d)
+    r.comparacao_2008 = analise.comparar_vegetacao(ndvi_a, ndvi_b, 1.0) | {
+        "data_antes": "2008-08-23", "data_depois": "2026-08-10", "cena_antes": "A", "cena_depois": "B"}
+    extras["comp"] = (a, b, (ndvi_a >= 0.55) & (ndvi_b < 0.55))
+    pdf = tmp_path / "f.pdf"
+    ficha.desenhar(r, d, extras, pdf)
+    assert pdf.stat().st_size > 10_000
