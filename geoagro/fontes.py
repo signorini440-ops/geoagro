@@ -247,16 +247,18 @@ def _token_pc() -> str:
     return _token_cache["t"]
 
 
-def landsat_seca(bbox, ano: int, plataformas=None, max_nuvens=10) -> CenaLandsat | None:
-    """Cena Landsat da estação seca (jun-set) do ano pedido, cobrindo o imóvel.
+def landsat_seca(bbox, ano: int, plataformas=None, max_nuvens=10, perto_de: str | None = None) -> CenaLandsat | None:
+    """Cena Landsat do auge da seca (jul-ago) do ano pedido, cobrindo o imóvel.
 
-    Comparar sempre a mesma estação evita confundir pasto seco com desmatamento.
+    Comparar sempre a mesma época evita confundir pasto seco com desmatamento.
+    Em setembro as primeiras chuvas já esverdeiam o pasto em alguns anos, por isso fica de fora.
+    `perto_de` (AAAA-MM-DD): escolhe a cena com dia do ano mais próximo dessa data.
     """
     if plataformas is None:
         plataformas = ["landsat-5"] if ano < 2012 else ["landsat-8", "landsat-9"]
     corpo = {
         "collections": ["landsat-c2-l2"], "bbox": list(bbox),
-        "datetime": f"{ano}-06-01T00:00:00Z/{ano}-09-30T23:59:59Z",
+        "datetime": f"{ano}-07-01T00:00:00Z/{ano}-08-31T23:59:59Z",
         "query": {"eo:cloud_cover": {"lt": max_nuvens}, "platform": {"in": plataformas}},
         "limit": 50,
     }
@@ -271,7 +273,16 @@ def landsat_seca(bbox, ano: int, plataformas=None, max_nuvens=10) -> CenaLandsat
     feats = [f for f in r.json().get("features", []) if shape(f["geometry"]).contains(alvo)]
     if not feats:
         return None
-    f = min(feats, key=lambda f: (f["properties"]["eo:cloud_cover"], -_ts(f)))
+    if perto_de:
+        import datetime as dt
+        alvo_doy = dt.date.fromisoformat(perto_de).timetuple().tm_yday
+
+        def dist(f):
+            doy = dt.date.fromisoformat(f["properties"]["datetime"][:10]).timetuple().tm_yday
+            return (f["properties"]["eo:cloud_cover"] > 5, abs(doy - alvo_doy))
+        f = min(feats, key=dist)
+    else:
+        f = min(feats, key=lambda f: (f["properties"]["eo:cloud_cover"], -_ts(f)))
     a = f["assets"]
     bandas = {k: f"{a[k]['href']}?{token}" for k in ("red", "green", "blue", "nir08", "qa_pixel")}
     return CenaLandsat(f["id"], f["properties"]["datetime"][:10], f["properties"]["eo:cloud_cover"], bandas)

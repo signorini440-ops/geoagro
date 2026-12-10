@@ -79,7 +79,8 @@ def coletar(cod_imovel: str, com_imagem=True):
         hoje = dt.date.today()
         ano_recente = hoje.year if hoje.month >= 10 else hoje.year - 1
         l08 = _tenta(avisos, "Landsat 2008", fontes.landsat_seca, bbox, 2008)
-        lhoje = _tenta(avisos, f"Landsat {ano_recente}", fontes.landsat_seca, bbox, ano_recente)
+        lhoje = _tenta(avisos, f"Landsat {ano_recente}", fontes.landsat_seca, bbox, ano_recente,
+                       perto_de=l08.data if l08 else None)
         if l08 is None or lhoje is None:
             avisos.append("Comparação 2008 x hoje não feita: faltou imagem sem nuvem da estação seca")
 
@@ -181,15 +182,10 @@ def analisar(d) -> tuple[Resultado, dict]:
         try:
             a = imagem.landsat(d["l08"], d["bbox"])
             b = imagem.landsat(d["lhoje"], d["bbox"], grade=(a["shape"], a["transform"], a["crs"]))
-            dentro = imagem.mascara_imovel(imovel.geometry.iloc[0], a["shape"], a["transform"], a["crs"])
-            px_ha = abs(a["transform"].a * a["transform"].e) / 10_000
-            comp = analise.comparar_vegetacao(a["ndvi"], b["ndvi"], px_ha, dentro=dentro)
-            comp |= {"data_antes": d["l08"].data, "data_depois": d["lhoje"].data,
+            comp = {"data_antes": d["l08"].data, "data_depois": d["lhoje"].data,
                      "cena_antes": d["l08"].id, "cena_depois": d["lhoje"].id}
             r.comparacao_2008 = comp
-            lim = analise.LIMIAR_VEG_DENSA
-            perda = (a["ndvi"] >= lim) & (b["ndvi"] < lim) & dentro
-            extras["comp"] = (a, b, perda)
+            extras["comp"] = (a, b, None)
         except Exception as e:  # complemento: não derruba a ficha
             r.avisos.append(f"Comparação 2008 x hoje não processada: {str(e)[:100]}")
     return r, extras
@@ -380,8 +376,10 @@ def _br(n):
 
 
 def _pagina_2008(pdf, r: Resultado, d, extras, total):
-    import geopandas as gpd
-    a, b, perda = extras["comp"]
+    """Imagens lado a lado, mesma época do ano. Sem números de área: o índice de verde muda
+    entre satélites (Landsat 5 x 8/9) e com fumaça de queimada, e um limite fixo erra feio.
+    Os hectares por tipo de uso entram quando tivermos o mapa do MapBiomas."""
+    a, b, _ = extras["comp"]
     c = r.comparacao_2008
     fig = plt.figure(figsize=(8.27, 11.69))
     _cabecalho(fig, r, 3, total)
@@ -393,43 +391,20 @@ def _pagina_2008(pdf, r: Resultado, d, extras, total):
     da = dt.date.fromisoformat(c["data_antes"]).strftime("%d/%m/%Y")
     dd = dt.date.fromisoformat(c["data_depois"]).strftime("%d/%m/%Y")
     for i, (img, tit) in enumerate([(a["rgb"], f"Landsat 5 — {da}"), (b["rgb"], f"Landsat 8/9 — {dd}")]):
-        ax = fig.add_axes([0.06 + i * 0.45, 0.55, 0.43, 0.33])
+        ax = fig.add_axes([0.10, 0.50 - i * 0.42, 0.80, 0.38])
         ax.imshow(img, extent=ext)
         contorno.boundary.plot(ax=ax, color="yellow", linewidth=1.5)
-        if i == 1 and perda.any():
-            m = np.ma.masked_where(~perda, perda.astype(float))
-            ax.imshow(m, extent=ext, cmap=ListedColormap(["#ff1744"]), alpha=0.8, interpolation="nearest")
         ax.set_axis_off()
         ax.set_title(tit, fontsize=9)
-    fig.text(0.51, 0.535, "Em vermelho: vegetação densa em 2008 que não aparece mais hoje.",
-             fontsize=7, color=VERMELHO)
-
-    y = 0.49
-    fig.text(0.06, y, "Vegetação densa dentro do imóvel (estação seca)", fontsize=11, weight="bold")
-    y -= 0.03
-    linhas = [
-        (f"Em {da}", f"{_br(c['densa_antes_ha'])} ha"),
-        (f"Em {dd}", f"{_br(c['densa_depois_ha'])} ha"),
-        ("Deixou de ser densa", f"{_br(c['perda_ha'])} ha"),
-        ("Passou a ser densa", f"{_br(c['ganho_ha'])} ha"),
-        ("Sem dado (nuvem ou falha)", f"{c['sem_dado_pct']:.0f}% do imóvel".replace(".", ",")),
-    ]
-    for k, v in linhas:
-        fig.text(0.08, y, k, fontsize=9)
-        fig.text(0.45, y, v, fontsize=9, ha="right",
-                 color=VERMELHO if k.startswith("Deixou") and c["perda_ha"] >= 1 else "black")
-        y -= 0.022
-    y -= 0.01
-    expl = ("Como ler: as duas imagens são da estação seca (junho a setembro), quando o pasto está seco e a mata "
-            "continua verde. Consideramos 'vegetação densa' o que tem índice de verde (NDVI) a partir de "
-            f"{str(c['limiar']).replace('.', ',')}. Isso inclui mata, capoeira alta e também cana ou lavoura irrigada. "
-            "Por isso o número é um indício para conferir, não prova de desmatamento. Pixel de 30 m: "
-            "áreas pequenas e faixas estreitas (como APP de rio) podem não aparecer.")
-    for ln in textwrap.wrap(expl, 115):
+    expl = ("Como ler: as duas imagens são do auge da seca (julho e agosto), em datas próximas do ano, "
+            "quando o pasto está seco e a mata continua verde. Compare as manchas escuras de mata e o "
+            "desenho dos talhões dentro da linha amarela. Pixel de 30 m: faixas estreitas, como APP de "
+            "rio, podem não aparecer. Fumaça de queimada deixa a imagem de 2008 mais clara.")
+    y = 0.065
+    for ln in textwrap.wrap(expl, 120):
         fig.text(0.06, y, ln, fontsize=7.5, color="#424242")
-        y -= 0.015
-    y -= 0.01
-    fig.text(0.06, y, f"Imagens: {c['cena_antes']} e {c['cena_depois']} (USGS/NASA, via Microsoft Planetary Computer).",
+        y -= 0.014
+    fig.text(0.06, 0.012, f"Imagens: {c['cena_antes']} e {c['cena_depois']} (USGS/NASA, via Microsoft Planetary Computer).",
              fontsize=6.5, color=CINZA)
     pdf.savefig(fig)
     plt.close(fig)

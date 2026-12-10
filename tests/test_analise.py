@@ -133,7 +133,7 @@ def test_pagina_2008_desenha(imovel, tmp_path):
     r, extras = ficha.analisar(d)
     r.comparacao_2008 = analise.comparar_vegetacao(ndvi_a, ndvi_b, 1.0) | {
         "data_antes": "2008-08-23", "data_depois": "2026-08-10", "cena_antes": "A", "cena_depois": "B"}
-    extras["comp"] = (a, b, (ndvi_a >= 0.55) & (ndvi_b < 0.55))
+    extras["comp"] = (a, b, None)
     pdf = tmp_path / "f.pdf"
     ficha.desenhar(r, d, extras, pdf)
     assert pdf.stat().st_size > 10_000
@@ -145,7 +145,9 @@ def test_linha_de_comando_continua_apos_avisos(monkeypatch, tmp_path, capsys):
 
     def falso(cod, pdf, js, com_imagem=True):
         chamadas.append(cod)
-        return ficha.Resultado(cod, "X", "SP", 1, 1, 1, "Ativo", "-", "agora", avisos=["um aviso"])
+        return ficha.Resultado(cod, "X", "SP", 1, 1, 1, "Ativo", "-", "agora", avisos=["um aviso"],
+                               comparacao_2008={"data_antes": "2008-08-23", "data_depois": "2026-08-17",
+                                                "cena_antes": "A", "cena_depois": "B"})
     monkeypatch.setattr(cli, "gerar", falso)
     assert cli.main(["A", "B", "-o", str(tmp_path)]) == 0
     assert chamadas == ["A", "B"]
