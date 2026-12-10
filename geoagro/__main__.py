@@ -24,8 +24,7 @@ def main(argv=None):
                 print(f"   aviso: {aviso}")
             if r.comparacao_2008:
                 c = r.comparacao_2008
-                print(f"   2008 x hoje: densa {c['densa_antes_ha']:.1f} -> {c['densa_depois_ha']:.1f} ha; "
-                      f"perda {c['perda_ha']:.1f} ha; ganho {c['ganho_ha']:.1f} ha; sem dado {c['sem_dado_pct']:.0f}%")
+                print(f"   2008 x hoje: imagens de {c['data_antes']} e {c['data_depois']}")
         except Exception as e:  # noqa: BLE001
             falhas += 1
             print(f"ERRO {cod}: {e}", file=sys.stderr)
