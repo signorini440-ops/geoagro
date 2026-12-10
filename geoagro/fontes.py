@@ -219,3 +219,46 @@ def sentinel_recente(bbox, dias=120, max_nuvens=20) -> Cena | None:
 def _ts(f):
     import datetime as dt
     return dt.datetime.fromisoformat(f["properties"]["datetime"].replace("Z", "+00:00")).timestamp()
+
+
+# ---------------------------------------------------------------- Landsat (2008 x hoje)
+PC_STAC = "https://planetarycomputer.microsoft.com/api/stac/v1"
+PC_SAS = "https://planetarycomputer.microsoft.com/api/sas/v1/token/landsat-c2-l2"
+
+
+@dataclass
+class CenaLandsat:
+    id: str
+    data: str
+    nuvens: float
+    bandas: dict  # red, green, blue, nir08, qa_pixel -> href assinado
+
+
+def landsat_seca(bbox, ano: int, plataformas=None, max_nuvens=10) -> CenaLandsat | None:
+    """Cena Landsat da estação seca (jun-set) do ano pedido, cobrindo o imóvel.
+
+    Comparar sempre a mesma estação evita confundir pasto seco com desmatamento.
+    """
+    if plataformas is None:
+        plataformas = ["landsat-5"] if ano < 2012 else ["landsat-8", "landsat-9"]
+    corpo = {
+        "collections": ["landsat-c2-l2"], "bbox": list(bbox),
+        "datetime": f"{ano}-06-01T00:00:00Z/{ano}-09-30T23:59:59Z",
+        "query": {"eo:cloud_cover": {"lt": max_nuvens}, "platform": {"in": plataformas}},
+        "limit": 50,
+    }
+    try:
+        r = SESSAO.post(f"{PC_STAC}/search", json=corpo, timeout=60)
+        r.raise_for_status()
+        token = SESSAO.get(PC_SAS, timeout=30).json()["token"]
+    except (requests.RequestException, KeyError, ValueError) as e:
+        raise FonteIndisponivel(f"Landsat {ano}: {e}") from e
+    from shapely.geometry import box
+    alvo = box(*bbox)
+    feats = [f for f in r.json().get("features", []) if shape(f["geometry"]).contains(alvo)]
+    if not feats:
+        return None
+    f = min(feats, key=lambda f: (f["properties"]["eo:cloud_cover"], -_ts(f)))
+    a = f["assets"]
+    bandas = {k: f"{a[k]['href']}?{token}" for k in ("red", "green", "blue", "nir08", "qa_pixel")}
+    return CenaLandsat(f["id"], f["properties"]["datetime"][:10], f["properties"]["eo:cloud_cover"], bandas)

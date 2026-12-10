@@ -113,3 +113,27 @@ def classes_ndvi(ndvi, pixel_ha: float) -> pd.DataFrame:
     tot = df["area_ha"].sum()
     df["pct"] = df["area_ha"] / tot * 100 if tot else 0
     return df
+
+
+LIMIAR_VEG_DENSA = 0.55  # NDVI Landsat na estação seca: mata e capoeira ficam acima; pasto seco abaixo
+
+
+def comparar_vegetacao(ndvi_antes, ndvi_depois, pixel_ha: float, dentro=None, limiar=LIMIAR_VEG_DENSA) -> dict:
+    """Compara vegetação densa entre duas datas, pixel a pixel, só onde as duas imagens estão limpas."""
+    import numpy as np
+    ok = np.isfinite(ndvi_antes) & np.isfinite(ndvi_depois)
+    if dentro is not None:
+        total = int(dentro.sum())
+        ok &= dentro
+    else:
+        total = int(ok.size)
+    a = (ndvi_antes >= limiar) & ok
+    d = (ndvi_depois >= limiar) & ok
+    return {
+        "densa_antes_ha": float(a.sum() * pixel_ha),
+        "densa_depois_ha": float(d.sum() * pixel_ha),
+        "perda_ha": float((a & ~d).sum() * pixel_ha),
+        "ganho_ha": float((~a & d).sum() * pixel_ha),
+        "sem_dado_pct": float(100 * (1 - ok.sum() / total)) if total else 100.0,
+        "limiar": limiar,
+    }
