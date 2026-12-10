@@ -20,8 +20,8 @@ def main(argv=None):
             r = gerar(cod, base + ".pdf", base + ".json", com_imagem=not a.sem_imagem)
             alertas = [c["nome"] for c in r.checagens if c["encontrados"]]
             print(f"OK {cod}: {r.area_calculada_ha:.1f} ha; alertas: {alertas or 'nenhum'}; avisos: {len(r.avisos)}")
-            for a in r.avisos:
-                print(f"   aviso: {a}")
+            for aviso in r.avisos:
+                print(f"   aviso: {aviso}")
             if r.comparacao_2008:
                 c = r.comparacao_2008
                 print(f"   2008 x hoje: densa {c['densa_antes_ha']:.1f} -> {c['densa_depois_ha']:.1f} ha; "
