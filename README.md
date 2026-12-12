@@ -8,6 +8,10 @@ usando só bases públicas:
 - Ibama: embargos Ibama/ICMBio, unidades de conservação, terras indígenas, assentamentos INCRA,
   florestas públicas, rios
 - Sentinel-2: imagem recente e índice de vegetação (NDVI)
+- Landsat: imagens de 2008 e de hoje, mesma época da seca
+- MapBiomas (opcional): hectares por uso do solo em 2008 e no ano mais recente. Os mapas são baixados
+  na plataforma do MapBiomas e colocados em `/mnt/project-files/geoagro/mapbiomas/`
+  (ou na pasta da variável `GEOAGRO_MAPBIOMAS`), com nomes começando pelo ano (`2008_coverage_...tif`).
 
 ```bash
 pip install -r requirements.txt

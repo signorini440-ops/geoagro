@@ -161,3 +161,69 @@ def test_car_fora_do_ar_da_mensagem_clara(monkeypatch):
     monkeypatch.setattr(fontes, "_get", falha)
     with pytest.raises(fontes.FonteIndisponivel, match="servidor público do CAR"):
         fontes.car_por_codigo("SP-3541406-ABC")
+
+
+def _tif_mapbiomas(caminho, arr, x0, y0, passo):
+    import rasterio
+    t = rasterio.Affine(passo, 0, x0, 0, -passo, y0)
+    with rasterio.open(caminho, "w", driver="GTiff", height=arr.shape[0], width=arr.shape[1], count=1,
+                       dtype="uint8", crs="EPSG:4326", transform=t, nodata=0) as dst:
+        dst.write(arr, 1)
+
+
+def test_uso_do_solo_2008_x_hoje(tmp_path, imovel):
+    from geoagro import usosolo
+    passo = DX / 10  # 10 x 10 pixels cobrindo o imóvel (~1 ha cada)
+    n = 14
+    x0, y0 = X0 - 2 * passo, Y0 + DY + 2 * (DY / 10)
+    passo_y = DY / 10
+    antes = np.full((n, n), 15, "uint8")        # pasto
+    antes[:, :7] = 3                            # mata na esquerda (inclui borda fora)
+    depois = antes.copy()
+    depois[:, 2:5] = 20                         # parte da mata virou cana
+    import rasterio
+    for ano, arr in [(2008, antes), (2025, depois)]:
+        t = rasterio.Affine(passo, 0, x0, 0, -passo_y, y0)
+        with rasterio.open(tmp_path / f"{ano}_coverage_x.tif", "w", driver="GTiff", height=n, width=n,
+                           count=1, dtype="uint8", crs="EPSG:4326", transform=t, nodata=0) as dst:
+            dst.write(arr, 1)
+    r = usosolo.analisar(IMOVEL_GEOM, diretorio=str(tmp_path))
+    assert (r["ano_antes"], r["ano_depois"]) == (2008, 2025)
+    c = r["conversao"]
+    # dentro do imóvel: colunas 2..11; mata 2008 = colunas 2..6 (5 de 10) = ~50 ha; virou cana 2..4 = ~30 ha
+    assert c["nativa_antes_ha"] == pytest.approx(50, rel=0.05)
+    assert c["perdida_ha"] == pytest.approx(30, rel=0.05)
+    assert c["nativa_depois_ha"] == pytest.approx(20, rel=0.05)
+    linhas = {x["classe"]: x for x in r["tabela"]}
+    assert linhas["Cana"][2025] == pytest.approx(30, rel=0.05)
+    assert linhas["Formação Florestal"]["nativa"] is True
+
+
+def test_sem_mapa_que_cubra_o_imovel_volta_none(tmp_path):
+    from geoagro import usosolo
+    arr = np.full((4, 4), 24, "uint8")
+    for ano in (2008, 2025):
+        _tif_mapbiomas(tmp_path / f"{ano}_coverage_y.tif", arr, -46.66, -23.67, 0.0003)
+    assert usosolo.analisar(IMOVEL_GEOM, diretorio=str(tmp_path)) is None
+    assert usosolo.analisar(IMOVEL_GEOM, diretorio=str(tmp_path / "vazia")) is None
+
+
+def test_pagina_uso_desenha(tmp_path, imovel, monkeypatch):
+    from geoagro import usosolo
+    n = 12
+    passo = DX / 10
+    import rasterio
+    for ano, v in [(2008, 3), (2025, 15)]:
+        t = rasterio.Affine(passo, 0, X0 - passo, 0, -DY / 10, Y0 + DY + DY / 10)
+        with rasterio.open(tmp_path / f"{ano}_coverage_z.tif", "w", driver="GTiff", height=n, width=n, count=1,
+                           dtype="uint8", crs="EPSG:4326", transform=t, nodata=0) as dst:
+            dst.write(np.full((n, n), v, "uint8"), 1)
+    monkeypatch.setenv("GEOAGRO_MAPBIOMAS", str(tmp_path))
+    d = dict(imovel=imovel, bbox=(X0 - 0.01, Y0 - 0.01, X0 + DX + 0.01, Y0 + DY + 0.01),
+             camadas={}, prodes=None, vizinhos=None, rios=None, cena=None, avisos=[])
+    r, extras = ficha.analisar(d)
+    assert r.uso_solo["conversao"]["perdida_ha"] == pytest.approx(100, rel=0.05)
+    assert any("MapBiomas" in c["nome"] and c["encontrados"] == 1 for c in r.checagens)
+    pdf = tmp_path / "f.pdf"
+    ficha.desenhar(r, d, extras, pdf)
+    assert pdf.stat().st_size > 10_000
