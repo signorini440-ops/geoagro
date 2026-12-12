@@ -81,11 +81,16 @@ def car_por_codigo(cod_imovel: str) -> gpd.GeoDataFrame:
     uf = cod.split("-")[0].lower()
     if len(uf) != 2 or "'" in cod:
         raise ValueError(f"Código do CAR inválido: {cod_imovel}")
-    r = _get(CAR_WFS, {
-        "service": "WFS", "version": "2.0.0", "request": "GetFeature",
-        "typeNames": f"sicar:sicar_imoveis_{uf}", "outputFormat": "application/json",
-        "CQL_FILTER": f"cod_imovel='{cod}'",
-    })
+    try:
+        r = _get(CAR_WFS, {
+            "service": "WFS", "version": "2.0.0", "request": "GetFeature",
+            "typeNames": f"sicar:sicar_imoveis_{uf}", "outputFormat": "application/json",
+            "CQL_FILTER": f"cod_imovel='{cod}'",
+        })
+    except FonteIndisponivel as e:
+        raise FonteIndisponivel(
+            "O servidor público do CAR (geoserver.car.gov.br) não respondeu. "
+            "A ficha precisa dele para achar o imóvel; tente de novo mais tarde.") from e
     gdf = _gdf(r.json())
     if gdf.empty:
         raise LookupError(f"Imóvel {cod} não encontrado na base pública do CAR")
