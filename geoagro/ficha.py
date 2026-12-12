@@ -39,6 +39,7 @@ class Resultado:
     ndvi: list = field(default_factory=list)
     cena: dict | None = None
     comparacao_2008: dict | None = None
+    uso_solo: dict | None = None
     avisos: list = field(default_factory=list)
 
 
@@ -188,6 +189,20 @@ def analisar(d) -> tuple[Resultado, dict]:
             extras["comp"] = (a, b, None)
         except Exception as e:  # complemento: não derruba a ficha
             r.avisos.append(f"Comparação 2008 x hoje não processada: {str(e)[:100]}")
+
+    from . import usosolo
+    try:
+        u = usosolo.analisar(imovel.geometry.iloc[0])
+    except Exception as e:  # complemento: não derruba a ficha
+        u = None
+        r.avisos.append(f"Mapa do MapBiomas não processado: {str(e)[:100]}")
+    if u is not None:
+        extras["uso"] = u.pop("_mapas")
+        r.uso_solo = u
+        perdida = u["conversao"]["perdida_ha"]
+        c = analise.Checagem(f"Vegetação nativa que virou uso ({u['ano_antes']}→{u['ano_depois']}, MapBiomas)",
+                             True, int(perdida >= 1), perdida if perdida >= 1 else 0.0)
+        r.checagens.insert(1, asdict(c) | {"situacao": c.situacao})
     return r, extras
 
 
@@ -271,7 +286,7 @@ def desenhar(r: Resultado, d, extras, caminho_pdf):
     with PdfPages(caminho_pdf) as pdf:
         # ---------------- página 1
         fig = plt.figure(figsize=(8.27, 11.69))
-        total = 3 if "comp" in extras else 2
+        total = 2 + ("comp" in extras) + ("uso" in extras)
         _cabecalho(fig, r, 1, total)
         dados = [
             ("Área declarada no CAR", f"{r.area_declarada_ha:,.2f} ha".replace(",", "X").replace(".", ",").replace("X", ".")),
@@ -369,6 +384,8 @@ def desenhar(r: Resultado, d, extras, caminho_pdf):
 
         if "comp" in extras:
             _pagina_2008(pdf, r, d, extras, total)
+        if "uso" in extras:
+            _pagina_uso(pdf, r, d, extras, total, pagina=total)
 
 
 def _br(n):
@@ -406,6 +423,68 @@ def _pagina_2008(pdf, r: Resultado, d, extras, total):
         y -= 0.014
     fig.text(0.06, 0.012, f"Imagens: {c['cena_antes']} e {c['cena_depois']} (USGS/NASA, via Microsoft Planetary Computer).",
              fontsize=6.5, color=CINZA)
+    pdf.savefig(fig)
+    plt.close(fig)
+
+
+CORES_USO = {3: "#1f8d49", 4: "#7dc975", 9: "#7a5900", 11: "#519799", 12: "#d6bc74", 15: "#edde8e",
+             20: "#db7093", 21: "#ffefc3", 24: "#d4271e", 25: "#db4d4f", 33: "#2532e4", 39: "#f5b3c8",
+             41: "#f54ca9", 46: "#d68fe2", 47: "#9932cc", 48: "#e6ccff", 62: "#ff69b4"}
+
+
+def _pagina_uso(pdf, r: Resultado, d, extras, total, pagina):
+    from matplotlib.colors import ListedColormap as LC
+    a, b, dentro, nomes = extras["uso"]
+    u = r.uso_solo
+    fig = plt.figure(figsize=(8.27, 11.69))
+    _cabecalho(fig, r, pagina, total)
+    fig.text(0.06, 0.905, f"Uso do solo: {u['ano_antes']} x {u['ano_depois']} (MapBiomas)", fontsize=12, weight="bold")
+    lut = np.zeros((256, 4))
+    for c, cor in CORES_USO.items():
+        lut[c] = matplotlib.colors.to_rgba(cor)
+    cmap = LC(lut)
+    for i, (arr, ano) in enumerate([(a, u["ano_antes"]), (b, u["ano_depois"])]):
+        ax = fig.add_axes([0.06 + i * 0.45, 0.56, 0.43, 0.32])
+        m = np.where(dentro, arr, 0)
+        ax.imshow(m, cmap=cmap, vmin=0, vmax=255, interpolation="nearest")
+        ax.set_axis_off()
+        ax.set_title(str(ano), fontsize=10)
+    y = 0.53
+    fig.text(0.06, y, "Classe", fontsize=8.5, weight="bold")
+    fig.text(0.62, y, f"{u['ano_antes']} (ha)", fontsize=8.5, weight="bold", ha="right")
+    fig.text(0.80, y, f"{u['ano_depois']} (ha)", fontsize=8.5, weight="bold", ha="right")
+    fig.text(0.94, y, "Diferença", fontsize=8.5, weight="bold", ha="right")
+    y -= 0.02
+    for row in u["tabela"][:14]:
+        va, vd = row[u["ano_antes"]], row[u["ano_depois"]]
+        if va < 0.05 and vd < 0.05:
+            continue
+        fig.text(0.06, y, "■", color=CORES_USO.get(row["codigo"], "#bdbdbd"), fontsize=10, va="center")
+        fig.text(0.085, y, row["classe"] + (" (nativa)" if row["nativa"] else ""), fontsize=8, va="center")
+        fig.text(0.62, y, _br(va), fontsize=8, ha="right", va="center")
+        fig.text(0.80, y, _br(vd), fontsize=8, ha="right", va="center")
+        dif = vd - va
+        fig.text(0.94, y, ("+" if dif > 0 else "") + _br(dif), fontsize=8, ha="right", va="center")
+        y -= 0.018
+    c = u["conversao"]
+    y -= 0.015
+    fig.text(0.06, y, "Vegetação nativa", fontsize=11, weight="bold")
+    y -= 0.024
+    for k, v, cor in [(f"Em {u['ano_antes']}", c["nativa_antes_ha"], "black"),
+                      (f"Em {u['ano_depois']}", c["nativa_depois_ha"], "black"),
+                      (f"Nativa em {u['ano_antes']} que virou uso", c["perdida_ha"],
+                       VERMELHO if c["perdida_ha"] >= 1 else "black"),
+                      (f"Uso em {u['ano_antes']} que virou nativa", c["recuperada_ha"], "black")]:
+        fig.text(0.08, y, k, fontsize=9)
+        fig.text(0.62, y, f"{_br(v)} ha", fontsize=9, ha="right", color=cor)
+        y -= 0.02
+    expl = ("Fonte: MapBiomas, mapas anuais de cobertura e uso da terra, pixel de 30 m. Imóveis pequenos e "
+            "faixas estreitas (APP de rio) têm erro maior. A comparação ajuda a ver o que mudou depois do marco "
+            "de julho de 2008 do Código Florestal, mas não substitui a análise do profissional.")
+    y -= 0.01
+    for ln in textwrap.wrap(expl, 118):
+        fig.text(0.06, y, ln, fontsize=7.2, color="#424242")
+        y -= 0.014
     pdf.savefig(fig)
     plt.close(fig)
 
