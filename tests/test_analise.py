@@ -151,3 +151,13 @@ def test_linha_de_comando_continua_apos_avisos(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(cli, "gerar", falso)
     assert cli.main(["A", "B", "-o", str(tmp_path)]) == 0
     assert chamadas == ["A", "B"]
+
+
+def test_car_fora_do_ar_da_mensagem_clara(monkeypatch):
+    from geoagro import fontes
+
+    def falha(*a, **k):
+        raise fontes.FonteIndisponivel("detalhe técnico")
+    monkeypatch.setattr(fontes, "_get", falha)
+    with pytest.raises(fontes.FonteIndisponivel, match="servidor público do CAR"):
+        fontes.car_por_codigo("SP-3541406-ABC")
