@@ -6,6 +6,7 @@ afirmar que não há nada.
 """
 from __future__ import annotations
 
+import re
 import time
 from dataclasses import dataclass
 
@@ -81,6 +82,9 @@ def car_por_codigo(cod_imovel: str) -> gpd.GeoDataFrame:
     uf = cod.split("-")[0].lower()
     if len(uf) != 2 or "'" in cod:
         raise ValueError(f"Código do CAR inválido: {cod_imovel}")
+    import os
+    cache = os.path.join(os.environ.get("GEOAGRO_CACHE_CAR", "/mnt/project-files/geoagro/cache_car"),
+                         f"{re.sub(r'[^A-Z0-9-]', '', cod)}.geojson")
     try:
         r = _get(CAR_WFS, {
             "service": "WFS", "version": "2.0.0", "request": "GetFeature",
@@ -88,12 +92,21 @@ def car_por_codigo(cod_imovel: str) -> gpd.GeoDataFrame:
             "CQL_FILTER": f"cod_imovel='{cod}'",
         })
     except FonteIndisponivel as e:
+        if os.path.exists(cache):
+            gdf = gpd.read_file(cache)
+            gdf.attrs["do_cache"] = True
+            return gdf
         raise FonteIndisponivel(
             "O servidor público do CAR (geoserver.car.gov.br) não respondeu. "
             "A ficha precisa dele para achar o imóvel; tente de novo mais tarde.") from e
     gdf = _gdf(r.json())
     if gdf.empty:
         raise LookupError(f"Imóvel {cod} não encontrado na base pública do CAR")
+    try:  # guarda uma cópia para quando o servidor cair
+        os.makedirs(os.path.dirname(cache), exist_ok=True)
+        gdf.to_file(cache, driver="GeoJSON")
+    except OSError:
+        pass
     return gdf
 
 
