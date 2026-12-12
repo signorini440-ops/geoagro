@@ -1,4 +1,6 @@
 """Testes sem internet: dados inventados com respostas conhecidas."""
+import json
+
 import geopandas as gpd
 import numpy as np
 import pytest
@@ -227,3 +229,22 @@ def test_pagina_uso_desenha(tmp_path, imovel, monkeypatch):
     pdf = tmp_path / "f.pdf"
     ficha.desenhar(r, d, extras, pdf)
     assert pdf.stat().st_size > 10_000
+
+
+def test_car_usa_copia_guardada_quando_servidor_cai(monkeypatch, tmp_path, imovel):
+    from geoagro import fontes
+    monkeypatch.setenv("GEOAGRO_CACHE_CAR", str(tmp_path))
+
+    class Resp:
+        def json(self):
+            return json.loads(imovel.to_json())
+    monkeypatch.setattr(fontes, "_get", lambda *a, **k: Resp())
+    g1 = fontes.car_por_codigo("SP-3541406-TESTE")
+    assert not g1.attrs.get("do_cache")
+
+    def falha(*a, **k):
+        raise fontes.FonteIndisponivel("fora")
+    monkeypatch.setattr(fontes, "_get", falha)
+    g2 = fontes.car_por_codigo("SP-3541406-TESTE")
+    assert g2.attrs.get("do_cache")
+    assert g2["cod_imovel"].iloc[0] == "SP-3541406-TESTE"

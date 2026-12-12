@@ -58,6 +58,8 @@ def coletar(cod_imovel: str, com_imagem=True):
     bbox = (minx - MARGEM_GRAUS, miny - MARGEM_GRAUS, maxx + MARGEM_GRAUS, maxy + MARGEM_GRAUS)
     bbox_justo = tuple(imovel.total_bounds)
     avisos: list[str] = []
+    if imovel.attrs.get("do_cache"):
+        avisos.append("Servidor do CAR fora do ar: limite do imóvel tirado da cópia guardada na última consulta")
 
     camadas = {}
     for nome, svc in fontes.CAMADAS_RESTRICAO.items():
