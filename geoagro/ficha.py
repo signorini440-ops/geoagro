@@ -204,7 +204,10 @@ def analisar(d) -> tuple[Resultado, dict]:
         perdida = u["conversao"]["perdida_ha"]
         c = analise.Checagem(f"Vegetação nativa que virou uso ({u['ano_antes']}→{u['ano_depois']}, MapBiomas)",
                              True, int(perdida >= 1), perdida if perdida >= 1 else 0.0)
-        r.checagens.insert(1, asdict(c) | {"situacao": c.situacao})
+        pct = perdida / r.area_calculada_ha * 100 if r.area_calculada_ha else 0
+        leve = perdida >= 1 and pct < 0.5  # manchas pequenas em imóvel grande: costuma ser borda de pixel
+        sit = f"Pequena: {perdida:.1f} ha ({pct:.2f}%), conferir na imagem".replace(".", ",") if leve else c.situacao
+        r.checagens.insert(1, asdict(c) | {"situacao": sit, "leve": bool(leve)})
     return r, extras
 
 
