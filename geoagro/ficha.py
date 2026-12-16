@@ -100,7 +100,7 @@ def _desc_embargo(row):
             partes.append(dt.datetime.fromtimestamp(row["dat_embargo"] / 1000).strftime("%d/%m/%Y"))
         except (TypeError, ValueError, OSError):
             pass
-    partes.append(f"{row['area_ha']:.2f} ha")
+    partes.append(f"{_ha(row['area_ha'])}")
     return " · ".join(partes)
 
 
@@ -108,8 +108,8 @@ def _desc_nome(campo_opcoes):
     def f(row):
         for c in campo_opcoes:
             if c in row and isinstance(row[c], str) and row[c]:
-                return f"{row[c]} ({row['area_ha']:.2f} ha)"
-        return f"{row['area_ha']:.2f} ha"
+                return f"{row[c]} ({_ha(row['area_ha'])})"
+        return f"{_ha(row['area_ha'])}"
     return f
 
 
@@ -148,7 +148,7 @@ def analisar(d) -> tuple[Resultado, dict]:
         r.prodes = t.to_dict("records")
         c = analise.Checagem("Desmatamento PRODES após jul/2008", True,
                              int(t["apos_marco_2008"].sum()), float(t.loc[t["apos_marco_2008"], "area_ha"].sum()))
-        c.detalhes = [f"{int(x.ano)}: {x.area_ha:.2f} ha" for x in t[t["apos_marco_2008"]].itertuples()]
+        c.detalhes = [f"{int(x.ano)}: {_ha(x.area_ha)}" for x in t[t["apos_marco_2008"]].itertuples()]
         r.checagens.insert(0, asdict(c) | {"situacao": c.situacao})
     else:
         r.checagens.insert(0, asdict(analise.Checagem("Desmatamento PRODES após jul/2008", False)) | {"situacao": "NÃO CONSULTADO"})
@@ -157,12 +157,12 @@ def analisar(d) -> tuple[Resultado, dict]:
         v = analise.vizinhos_sobrepostos(imovel, d["vizinhos"])
         r.vizinhos = v.to_dict("records")
         c = analise.Checagem("Sobreposição com outro CAR (> 0,1 ha)", True, len(v), float(v["area_ha"].sum()) if len(v) else 0.0)
-        c.detalhes = [f"{x.cod_imovel}: {x.area_ha:.2f} ha" for x in v.head(6).itertuples()]
+        c.detalhes = [f"{x.cod_imovel}: {_ha(x.area_ha)}" for x in v.head(6).itertuples()]
         sit = c.situacao
         pct = c.area_ha / r.area_calculada_ha * 100 if r.area_calculada_ha else 0
         leve = c.encontrados and pct < 1
         if leve:
-            sit = f"Pequena: {c.area_ha:.2f} ha ({'menos de 0,1' if pct < 0.1 else f'{pct:.1f}'}%), comum em divisas"
+            sit = f"Pequena: {c.area_ha:.2f} ha ({'menos de 0,1' if pct < 0.1 else f'{pct:.1f}'}%), comum em divisas".replace(".", ",")
         r.checagens.append(asdict(c) | {"situacao": sit, "leve": bool(leve)})
 
     if d["cena"] is not None:
@@ -349,7 +349,7 @@ def desenhar(r: Resultado, d, extras, caminho_pdf):
             for row in r.prodes:
                 marca = "após o marco de jul/2008" if row["apos_marco_2008"] else "antes do marco de 2008"
                 fig.text(0.08, y, f"{row['ano']}", fontsize=8.5)
-                fig.text(0.18, y, f"{row['area_ha']:.2f} ha", fontsize=8.5)
+                fig.text(0.18, y, f"{_ha(row['area_ha'])}", fontsize=8.5)
                 fig.text(0.34, y, marca, fontsize=8, color=VERMELHO if row["apos_marco_2008"] else CINZA)
                 y -= 0.017
         else:
@@ -492,6 +492,10 @@ def _pagina_uso(pdf, r: Resultado, d, extras, total, pagina):
         y -= 0.014
     pdf.savefig(fig)
     plt.close(fig)
+
+
+def _ha(v) -> str:
+    return f"{v:.2f}".replace(".", ",") + " ha"
 
 
 def gerar(cod_imovel: str, caminho_pdf: str, caminho_json: str | None = None, com_imagem=True) -> Resultado:
