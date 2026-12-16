@@ -22,3 +22,11 @@ python -m pytest -q tests   # testes sem internet
 Também dá para gerar fichas pelo GitHub: aba *Actions* → *testes* → *Run workflow*, informando os códigos.
 
 A ficha é documento de apoio. Não é laudo e não substitui profissional habilitado com ART.
+
+## Página no navegador
+
+```
+python -m geoagro.web --porta 8000
+```
+
+Abra http://localhost:8000, digite o código do CAR e baixe a ficha. As fichas ficam em `fichas_web/`. Use `--host 0.0.0.0` para abrir na rede.
