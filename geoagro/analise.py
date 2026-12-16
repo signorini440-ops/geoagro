@@ -57,7 +57,7 @@ class Checagem:
             return "NÃO CONSULTADO"
         if self.encontrados == 0:
             return "Nada encontrado"
-        return f"ATENÇÃO: {self.encontrados} ocorrência(s), {self.area_ha:.2f} ha"
+        return f"ATENÇÃO: {self.encontrados} ocorrência(s), {self.area_ha:.2f} ha".replace(".", ",")
 
 
 def checar_sobreposicao(nome, imovel, camada, min_ha=0.01, descrever=None) -> Checagem:
