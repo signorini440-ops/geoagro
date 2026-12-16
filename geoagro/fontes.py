@@ -145,7 +145,7 @@ def prodes(bbox, biomas=("Mata Atlântica", "Cerrado")) -> gpd.GeoDataFrame:
             "service": "WFS", "version": "2.0.0", "request": "GetFeature",
             "typeNames": f"{ws}:{camada}", "outputFormat": "application/json",
             "bbox": f"{miny},{minx},{maxy},{maxx},urn:ogc:def:crs:EPSG::4326",
-        })
+        }, timeout=45, tentativas=2)  # INPE às vezes trava: melhor marcar "não consultado" que esperar 12 min
         g = _gdf(r.json())
         if not g.empty:
             g["bioma"] = bioma
