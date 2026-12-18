@@ -14,6 +14,8 @@ def _falso_gerar(cod, pdf, js):
         f.write(b"%PDF-1.4 teste")
     with open(js, "w") as f:
         f.write("{}")
+    with open(pdf[:-4] + "-PRADA.docx", "wb") as f:
+        f.write(b"PK docx")
     return SimpleNamespace(area_calculada_ha=80.7, avisos=[],
                            checagens=[{"nome": "Embargo Ibama", "encontrados": 1}])
 
@@ -51,6 +53,9 @@ def test_pagina_gera_e_baixa(tmp_path):
         assert "Baixar a ficha" in texto and "Embargo Ibama" in texto and "80,70 ha" in texto
         s, pdf = _get(base + f"/baixar/{COD}.pdf")
         assert s == 200 and pdf.startswith(b"%PDF")
+        assert "Rascunho do PRADA" in texto
+        s, dx = _get(base + f"/baixar/{COD}-PRADA.docx")
+        assert s == 200 and dx.startswith(b"PK")
         s, _ = _get(base + "/baixar/..%2Fetc.pdf")
         assert s == 404
     finally:

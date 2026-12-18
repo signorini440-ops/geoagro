@@ -229,6 +229,14 @@ def test_pagina_uso_desenha(tmp_path, imovel, monkeypatch):
     pdf = tmp_path / "f.pdf"
     ficha.desenhar(r, d, extras, pdf)
     assert pdf.stat().st_size > 10_000
+    # rascunho do PRADA em Word: mata toda perdida depois de 2008 -> falta Reserva Legal
+    assert r.prada and r.prada["rl_deficit_ha"] > 0
+    from geoagro import prada_docx
+    from docx import Document
+    arq = tmp_path / "f-PRADA.docx"
+    prada_docx.gerar(r, d, extras, str(arq))
+    texto = "\n".join(p.text for p in Document(str(arq)).paragraphs)
+    assert "Cronograma" in texto and "Responsável técnico" in texto
 
 
 def test_car_usa_copia_guardada_quando_servidor_cai(monkeypatch, tmp_path, imovel):

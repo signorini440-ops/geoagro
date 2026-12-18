@@ -511,10 +511,20 @@ def _ha(v) -> str:
     return f"{v:.2f}".replace(".", ",") + " ha"
 
 
+def caminho_docx_prada(caminho_pdf: str) -> str:
+    return caminho_pdf[:-4] + "-PRADA.docx" if caminho_pdf.endswith(".pdf") else caminho_pdf + "-PRADA.docx"
+
+
 def gerar(cod_imovel: str, caminho_pdf: str, caminho_json: str | None = None, com_imagem=True) -> Resultado:
     d = coletar(cod_imovel, com_imagem=com_imagem)
     r, extras = analisar(d)
     desenhar(r, d, extras, caminho_pdf)
+    if r.prada and "prada" in extras:
+        try:
+            from . import prada_docx
+            prada_docx.gerar(r, d, extras, caminho_docx_prada(caminho_pdf))
+        except Exception as e:  # complemento: não derruba a ficha
+            r.avisos.append(f"Rascunho do PRADA em Word não gerado: {str(e)[:100]}")
     if caminho_json:
         with open(caminho_json, "w", encoding="utf-8") as f:
             json.dump(asdict(r), f, ensure_ascii=False, indent=2, default=_json_default)
@@ -564,7 +574,8 @@ def _pagina_prada(pdf, r: Resultado, d, extras, total, pagina):
     linhas = [
         ("APP de rio", None),
         (f"Faixa a recompor em área consolidada ({_br(p['modulos'])} módulos fiscais)", f"{p['faixa_app_m']:.0f} m"),
-        ("APP total (faixa de 30 m dentro do imóvel)", f"{_br(p['app_ha'])} ha"),
+        ("Nascentes estimadas no imóvel (raio de 15 m a recompor)", f"{p.get('nascentes', 0)}"),
+        ("APP total (rios 30 m e nascentes 50 m, dentro do imóvel)", f"{_br(p['app_ha'])} ha"),
         ("Vegetação nativa dentro da APP hoje", f"{_br(p['nativa_app_ha'])} ha"),
         ("A recompor: faixa de área consolidada", f"{_br(p['app_recompor_consolidada_ha'])} ha"),
         ("A recompor: mata tirada depois de jul/2008 (faixa cheia)", f"{_br(p['app_recompor_pos2008_ha'])} ha"),
@@ -589,14 +600,19 @@ def _pagina_prada(pdf, r: Resultado, d, extras, total, pagina):
         fig.text(0.08, y, "Nenhum rio da base do Ibama cruza o imóvel: confira nascentes e córregos em campo.",
                  fontsize=8, color=AMARELO)
         y -= 0.02
+    if p.get("agua_ha", 0) >= 1:
+        fig.text(0.08, y, f"Há {_br(p['agua_ha'])} ha de água no imóvel: se for lagoa natural, a APP é de 5 a 30 m; "
+                 "se for represa, vale a licença.", fontsize=8, color=AMARELO)
+        y -= 0.02
     if p["rl_deficit_ha"] > 0:
         for ln in textwrap.wrap("A sugestão laranja junta a nova RL à mata e à APP que já existem, formando "
                                 "corredores. A RL também pode ser compensada fora do imóvel (art. 66).", 105):
             fig.text(0.08, y, ln, fontsize=8)
             y -= 0.016
     expl = ("Como foi feito: rios da base do Ibama, uso do solo do MapBiomas (pixel de 30 m) e as regras dos "
-            "arts. 4º, 12, 15, 61-A e 67 da Lei 12.651/2012, considerando rios de até 10 m de largura. Não entram "
-            "nascentes, lagos, veredas, topos de morro nem regras próprias do PRA de São Paulo. Os números são uma "
+            "arts. 4º, 12, 15, 61-A e 67 da Lei 12.651/2012 e 14, 27, 28 e 32 da Lei SP 15.684/2015 (PRA paulista), "
+            "com rios de até 10 m de largura. Nascentes vêm das pontas de rio da base. Não entram lagos, veredas, "
+            "topos de morro nem a dispensa de RL por desmate legal na época (art. 27 da lei paulista). Os números são uma "
             "estimativa para começar o projeto: o profissional responsável deve conferir em campo, ajustar e assinar.")
     y = 0.075
     for ln in textwrap.wrap(expl, 120):

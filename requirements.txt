@@ -8,3 +8,4 @@ matplotlib
 requests
 certifi
 pytest
+python-docx

@@ -56,3 +56,21 @@ def test_sugestao_cresce_a_partir_da_mata():
     cand[0, 0] = False
     s = prada.sugerir_rl(cand, nat, 2)
     assert s.sum() == 2 and s[0, 1] and s[1, 0]
+
+
+def test_nascente_na_ponta_do_rio():
+    from shapely.geometry import box as bx
+    imovel = bx(0, 0, 1000, 1000)
+    rios = gpd.GeoDataFrame(geometry=[LineString([(500, 500), (500, 2000)]),
+                                      LineString([(500, 2000), (900, 3000)])], crs=prada.ALBERS_BR)
+    n = prada.nascentes(rios, imovel)
+    assert len(n) == 1 and (n[0].x, n[0].y) == (500, 500)
+
+
+def test_cronograma_comeca_pela_app():
+    from geoagro.prada_docx import cronograma
+    c = cronograma(30, 70)
+    assert len(c) == 10 and c[-1]["ate_ano"] == 20
+    assert c[0]["app_ha"] == 10 and c[0]["rl_ha"] == 0
+    assert c[2]["app_ha"] == 10 and c[3]["rl_ha"] == 10
+    assert abs(c[-1]["acumulado_ha"] - 100) < 1e-9
