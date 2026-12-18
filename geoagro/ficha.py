@@ -73,7 +73,9 @@ def coletar(cod_imovel: str, com_imagem=True):
     rios = _tenta(avisos, "Rios", fontes.rios, bbox)
     from . import drenagem
     try:  # complemento: sem ele a APP usa só a base do Ibama
-        corregos = drenagem.corregos_imovel(imovel)
+        from . import config
+        lim = config.limite_relevo()
+        corregos = None if lim is None else drenagem.corregos_imovel(imovel, limite_ha=lim)
     except Exception as e:
         corregos = None
         avisos.append(f"Relevo (córregos pequenos) não consultado: {str(e)[:80]}")

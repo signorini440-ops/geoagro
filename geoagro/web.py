@@ -58,7 +58,7 @@ def iniciar(cod: str, pasta: str, gerar=None) -> dict:
 ESTILO = """<style>
 body{font-family:system-ui,sans-serif;max-width:640px;margin:40px auto;padding:0 16px;color:#222}
 h1{font-size:1.5em;margin-bottom:.2em} .sub{color:#666;margin-top:0}
-input[type=text]{width:100%;font-size:1.05em;padding:10px;box-sizing:border-box;border:1px solid #aaa;border-radius:6px}
+input[type=text],select{width:100%;font-size:1.05em;padding:10px;box-sizing:border-box;border:1px solid #aaa;border-radius:6px}
 button,.botao{background:#2e7d32;color:#fff;border:0;border-radius:6px;padding:10px 18px;font-size:1em;
  margin-top:10px;cursor:pointer;text-decoration:none;display:inline-block}
 .erro{color:#c62828} .ok{color:#2e7d32} .alerta{color:#c62828} .caixa{background:#f5f5f5;padding:12px 16px;border-radius:8px}
@@ -139,8 +139,11 @@ def _escritorio_html(msg: str = "") -> str:
     c = config.ler()
     campos = "".join(f'<label>{html.escape(rot)}</label><input type="text" name="{k}" value="{html.escape(c[k])}">'
                      for k, rot in config.CAMPOS.items())
+    opc = "".join(f'<option value="{v}"{" selected" if c["relevo"] == v else ""}>{html.escape(t)}</option>'
+                  for v, t in config.RELEVO.items())
+    relevo = f'<label>Córregos pequenos tirados do relevo</label><select name="relevo">{opc}</select>'
     return (f'<p><a href="/">← Ficha de um imóvel</a></p><h2>Dados do escritório</h2>{msg}'
-            f'<form method="post" action="/escritorio">{campos}<button type="submit">Salvar</button></form>'
+            f'<form method="post" action="/escritorio">{campos}{relevo}<button type="submit">Salvar</button></form>'
             "<p><small>Esses dados entram no cabeçalho e na assinatura do rascunho do PRADA em Word. "
             "Valem para as próximas fichas.</small></p>")
 
@@ -231,7 +234,7 @@ def criar_servidor(porta: int, pasta: str, gerar=None, host: str = "127.0.0.1", 
                     monitor.remover(c, normalizar(car) or "")
                     monitor.gravar(c)
             elif u.path == "/escritorio":
-                config.gravar({k: (q.get(k) or [""])[0] for k in config.CAMPOS})
+                config.gravar({k: (q.get(k) or [""])[0] for k in list(config.CAMPOS) + ["relevo"]})
                 return self._enviar(_pagina(_escritorio_html('<p class="ok">Salvo.</p>')))
             elif u.path == "/carteira/checar":
                 if not _checagem["rodando"]:
