@@ -79,7 +79,7 @@ def _ler(tif, geom_4326):
             px_ha = abs(t.a) * 111_320 * np.cos(np.radians(lat)) * abs(t.e) * 110_574 / 10_000
         else:
             px_ha = abs(t.a * t.e) / 10_000
-        return arr, dentro, px_ha
+        return arr, dentro, px_ha, t, src.crs
 
 
 def tabela(classes_por_ano: dict[int, np.ndarray], dentro: np.ndarray, px_ha: float,
@@ -128,7 +128,7 @@ def analisar(geom_4326, ano_antes=2008, diretorio=None) -> dict | None:
                 break
     if len(lidos) < 2:
         return None
-    (tif_a, a, dentro, px_ha), (_, b, dentro_b, _) = lidos[ano_antes], lidos[ano_depois]
+    (tif_a, a, dentro, px_ha, transf, crs), (_, b, *_resto) = lidos[ano_antes], lidos[ano_depois]
     if a.shape != b.shape:
         return None
     nomes = nomes_classes(tif_a)
@@ -138,4 +138,5 @@ def analisar(geom_4326, ano_antes=2008, diretorio=None) -> dict | None:
         "tabela": t.reset_index(names="codigo").to_dict("records"),
         "conversao": conversao_nativa(a, b, dentro, px_ha),
         "_mapas": (a, b, dentro, nomes),
+        "_grade": (transf, crs, px_ha),
     }

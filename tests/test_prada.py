@@ -1,0 +1,58 @@
+import geopandas as gpd
+import numpy as np
+from rasterio.transform import from_origin
+from shapely.geometry import LineString, box
+
+from geoagro import prada
+
+
+def test_faixas_por_modulo():
+    assert [prada.faixa_app_consolidada(m) for m in (0.5, 1.5, 3, 8, 20)] == [5, 8, 15, 20, 30]
+
+
+def _cenario(modulos, nativa_2008=True):
+    # imóvel ~ 600 m x 600 m (36 ha) com um rio no meio, grade de 30 m em graus
+    passo = 30 / 111_000
+    x0, y0 = -51.0, -22.0
+    imovel = gpd.GeoDataFrame(geometry=[box(x0, y0 - 20 * passo, x0 + 20 * passo, y0)], crs=4326)
+    meio = x0 + 10 * passo
+    rios = gpd.GeoDataFrame(geometry=[LineString([(meio, y0 + passo), (meio, y0 - 21 * passo)])], crs=4326)
+    t = from_origin(x0, y0, passo, passo)
+    dentro = np.ones((20, 20), bool)
+    depois = np.full((20, 20), 15)          # tudo pasto hoje
+    depois[:, :1] = 3                       # faixa de mata na borda (1 coluna)
+    antes = depois.copy()
+    if nativa_2008:
+        antes[:, 9:11] = 3                  # mata no rio em 2008, tirada depois
+    px_ha = (30 * 30) / 10_000
+    return prada.analisar(imovel, rios, modulos, antes, depois, dentro, px_ha, t, "EPSG:4326")
+
+
+def test_app_e_rl_imovel_medio():
+    r = _cenario(modulos=8, nativa_2008=False)
+    assert r["faixa_app_m"] == 20
+    assert 1.5 < r["app_ha"] < 4.5                 # 60 m x ~600 m = 3,6 ha
+    assert r["app_recompor_pos2008_ha"] == 0
+    assert 1.5 < r["app_recompor_consolidada_ha"] < 3.0   # 40 m x 600 m = 2,4 ha
+    assert r["rl_meta_ha"] > 6                     # 20% de ~44 ha (graus distorcem um pouco)
+    assert r["rl_deficit_ha"] > 0 and r["rl_sugerida_ha"] > 0
+
+
+def test_mata_tirada_depois_de_2008_usa_faixa_cheia():
+    r = _cenario(modulos=8, nativa_2008=True)
+    assert r["app_recompor_pos2008_ha"] > 0
+
+
+def test_pequeno_imovel_rl_limitada_a_nativa_de_2008():
+    r = _cenario(modulos=2, nativa_2008=False)
+    assert abs(r["rl_meta_ha"] - r["nativa_2008_ha"]) < 1e-6
+    assert r["rl_deficit_ha"] == 0
+
+
+def test_sugestao_cresce_a_partir_da_mata():
+    cand = np.ones((5, 5), bool)
+    nat = np.zeros((5, 5), bool)
+    nat[0, 0] = True
+    cand[0, 0] = False
+    s = prada.sugerir_rl(cand, nat, 2)
+    assert s.sum() == 2 and s[0, 1] and s[1, 0]

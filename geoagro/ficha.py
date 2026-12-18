@@ -40,6 +40,7 @@ class Resultado:
     cena: dict | None = None
     comparacao_2008: dict | None = None
     uso_solo: dict | None = None
+    prada: dict | None = None
     avisos: list = field(default_factory=list)
 
 
@@ -200,7 +201,17 @@ def analisar(d) -> tuple[Resultado, dict]:
         r.avisos.append(f"Mapa do MapBiomas não processado: {str(e)[:100]}")
     if u is not None:
         extras["uso"] = u.pop("_mapas")
+        grade = u.pop("_grade")
         r.uso_solo = u
+        try:
+            from . import prada
+            a_, b_, dentro_, _ = extras["uso"]
+            t_, crs_, px_ = grade
+            pr = prada.analisar(imovel, d["rios"], r.modulos_fiscais, a_, b_, dentro_, px_, t_, crs_)
+            extras["prada"] = pr.pop("_mapa") + (t_,)
+            r.prada = pr
+        except Exception as e:  # complemento: não derruba a ficha
+            r.avisos.append(f"Rascunho do PRADA não processado: {str(e)[:100]}")
         perdida = u["conversao"]["perdida_ha"]
         c = analise.Checagem(f"Vegetação nativa que virou uso ({u['ano_antes']}→{u['ano_depois']}, MapBiomas)",
                              True, int(perdida >= 1), perdida if perdida >= 1 else 0.0)
@@ -291,7 +302,7 @@ def desenhar(r: Resultado, d, extras, caminho_pdf):
     with PdfPages(caminho_pdf) as pdf:
         # ---------------- página 1
         fig = plt.figure(figsize=(8.27, 11.69))
-        total = 2 + ("comp" in extras) + ("uso" in extras)
+        total = 2 + ("comp" in extras) + ("uso" in extras) + ("prada" in extras)
         _cabecalho(fig, r, 1, total)
         dados = [
             ("Área declarada no CAR", f"{r.area_declarada_ha:,.2f} ha".replace(",", "X").replace(".", ",").replace("X", ".")),
@@ -390,7 +401,9 @@ def desenhar(r: Resultado, d, extras, caminho_pdf):
         if "comp" in extras:
             _pagina_2008(pdf, r, d, extras, total)
         if "uso" in extras:
-            _pagina_uso(pdf, r, d, extras, total, pagina=total)
+            _pagina_uso(pdf, r, d, extras, total, pagina=total - ("prada" in extras))
+        if "prada" in extras:
+            _pagina_prada(pdf, r, d, extras, total, pagina=total)
 
 
 def _br(n):
@@ -516,3 +529,78 @@ def _json_default(o):
     if isinstance(o, (np.bool_,)):
         return bool(o)
     return str(o)
+
+
+def _pagina_prada(pdf, r: Resultado, d, extras, total, pagina):
+    from matplotlib.colors import ListedColormap as LC
+    from matplotlib.patches import Patch
+    nat, app, sug, t = extras["prada"]
+    _, depois, dentro, _ = extras["uso"]
+    p = r.prada
+    fig = plt.figure(figsize=(8.27, 11.69))
+    _cabecalho(fig, r, pagina, total)
+    fig.text(0.06, 0.905, "Rascunho do PRADA (para revisão do profissional)", fontsize=12, weight="bold")
+    img = np.zeros(dentro.shape, np.uint8)
+    img[dentro & (depois > 0)] = 1
+    img[nat] = 2
+    img[sug] = 3
+    img[app] = 4
+    cmap = LC(["#ffffff", "#e0e0e0", "#2e7d32", "#ffb74d", "#c62828"])
+    h, w = dentro.shape
+    ext = (t.c, t.c + t.a * w, t.f + t.e * h, t.f)
+    ax = fig.add_axes([0.10, 0.50, 0.80, 0.38])
+    ax.imshow(img, cmap=cmap, vmin=0, vmax=4, interpolation="nearest", extent=ext)
+    if d["rios"] is not None and not d["rios"].empty:
+        d["rios"].to_crs(4326).plot(ax=ax, color="#1565c0", linewidth=0.9)
+    d["imovel"].to_crs(4326).boundary.plot(ax=ax, color="black", linewidth=0.8)
+    ax.set_xlim(ext[0], ext[1]); ax.set_ylim(ext[2], ext[3])
+    ax.set_axis_off()
+    ax.legend(handles=[Patch(color="#2e7d32", label="Vegetação nativa hoje"),
+                       Patch(color="#c62828", label="APP de rio a recompor"),
+                       Patch(color="#ffb74d", label="Sugestão de área para a Reserva Legal"),
+                       Patch(color="#e0e0e0", label="Uso atual (lavoura, pasto etc.)")],
+              loc="upper center", bbox_to_anchor=(0.5, -0.01), ncol=2, fontsize=7.5, frameon=False)
+    y = 0.43
+    linhas = [
+        ("APP de rio", None),
+        (f"Faixa a recompor em área consolidada ({_br(p['modulos'])} módulos fiscais)", f"{p['faixa_app_m']:.0f} m"),
+        ("APP total (faixa de 30 m dentro do imóvel)", f"{_br(p['app_ha'])} ha"),
+        ("Vegetação nativa dentro da APP hoje", f"{_br(p['nativa_app_ha'])} ha"),
+        ("A recompor: faixa de área consolidada", f"{_br(p['app_recompor_consolidada_ha'])} ha"),
+        ("A recompor: mata tirada depois de jul/2008 (faixa cheia)", f"{_br(p['app_recompor_pos2008_ha'])} ha"),
+        ("Total de APP a recompor", f"{_br(p['app_recompor_ha'])} ha"),
+        ("Reserva Legal", None),
+        ("Exigida" + (" (até 4 MF: a nativa de 2008, limitada a 20%)" if p["modulos"] <= 4 else " (20% da área)"),
+         f"{_br(p['rl_meta_ha'])} ha"),
+        ("Vegetação nativa hoje no imóvel", f"{_br(p['nativa_hoje_ha'])} ha"),
+        ("Falta (já contando a APP recomposta, art. 15)", f"{_br(p['rl_deficit_ha'])} ha"),
+    ]
+    for k, v in linhas:
+        if v is None:
+            y -= 0.006
+            fig.text(0.06, y, k, fontsize=9.5, weight="bold")
+        else:
+            destaque = k.startswith(("Total", "Falta"))
+            fig.text(0.08, y, k, fontsize=8.5, weight="bold" if destaque else "normal")
+            fig.text(0.92, y, v, fontsize=8.5, ha="right", weight="bold" if destaque else "normal",
+                     color=VERMELHO if destaque and not v.startswith("0,0") else "black")
+        y -= 0.02
+    if not p["tem_rios"]:
+        fig.text(0.08, y, "Nenhum rio da base do Ibama cruza o imóvel: confira nascentes e córregos em campo.",
+                 fontsize=8, color=AMARELO)
+        y -= 0.02
+    if p["rl_deficit_ha"] > 0:
+        for ln in textwrap.wrap("A sugestão laranja junta a nova RL à mata e à APP que já existem, formando "
+                                "corredores. A RL também pode ser compensada fora do imóvel (art. 66).", 105):
+            fig.text(0.08, y, ln, fontsize=8)
+            y -= 0.016
+    expl = ("Como foi feito: rios da base do Ibama, uso do solo do MapBiomas (pixel de 30 m) e as regras dos "
+            "arts. 4º, 12, 15, 61-A e 67 da Lei 12.651/2012, considerando rios de até 10 m de largura. Não entram "
+            "nascentes, lagos, veredas, topos de morro nem regras próprias do PRA de São Paulo. Os números são uma "
+            "estimativa para começar o projeto: o profissional responsável deve conferir em campo, ajustar e assinar.")
+    y = 0.075
+    for ln in textwrap.wrap(expl, 120):
+        fig.text(0.06, y, ln, fontsize=7.2, color="#424242")
+        y -= 0.014
+    pdf.savefig(fig)
+    plt.close(fig)
