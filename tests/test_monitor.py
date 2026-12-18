@@ -69,3 +69,14 @@ def test_fonte_fora_do_ar_nao_vira_novidade(tmp_path, fontes_falsas, monkeypatch
     r = monitor.checar_carteira(c, log=lambda *_: None)
     assert r["total_novos"] == 0
     assert "não consultado: DETER" in monitor.texto(r)
+
+
+def test_linha_de_comando_grava_aviso(tmp_path, fontes_falsas, monkeypatch):
+    monkeypatch.setenv("GEOAGRO_CARTEIRA", str(tmp_path / "c.json"))
+    aviso = tmp_path / "aviso.txt"
+    monitor.main(["--incluir", "SP-3541406-ABCD1234", "--nome", "Faz"])
+    monitor.main(["--aviso", str(aviso)])
+    assert not aviso.exists()                       # 1ª checagem: nada é novidade
+    fontes_falsas["deter"] = [box(-50.995, -21.995, -50.993, -21.993)]
+    monitor.main(["--aviso", str(aviso)])
+    assert "ATENÇÃO" in aviso.read_text(encoding="utf-8")
