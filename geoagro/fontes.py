@@ -53,7 +53,16 @@ SESSAO.headers.update(UA)
 SESSAO.mount("https://", _AdaptadorLegado())
 
 
+PAUSA_FORA_S = 300          # servidor que acabou de falhar: não insiste por 5 min
+_fora_desde: dict[str, float] = {}
+
+
 def _get(url, params=None, timeout=90, tentativas=4):
+    from urllib.parse import urlparse
+    host = urlparse(url).netloc
+    t0 = _fora_desde.get(host)
+    if t0 and time.time() - t0 < PAUSA_FORA_S:
+        raise FonteIndisponivel(f"{url}: fora do ar há pouco (nova tentativa em alguns minutos)")
     erro = None
     for i in range(tentativas):
         try:
@@ -61,10 +70,13 @@ def _get(url, params=None, timeout=90, tentativas=4):
             if r.status_code in (429, 502, 503, 504):
                 raise requests.HTTPError(f"HTTP {r.status_code}")
             r.raise_for_status()
+            _fora_desde.pop(host, None)
             return r
         except (requests.RequestException, ValueError) as e:  # noqa: PERF203
             erro = e
-            time.sleep(5 * (i + 1))
+            if i < tentativas - 1:
+                time.sleep(5 * (i + 1))
+    _fora_desde[host] = time.time()
     raise FonteIndisponivel(f"{url}: {erro}")
 
 
