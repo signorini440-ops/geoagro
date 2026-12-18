@@ -68,6 +68,12 @@ def coletar(cod_imovel: str, com_imagem=True):
     prodes_gdf = _tenta(avisos, "PRODES", fontes.prodes, bbox_justo)
     vizinhos = _tenta(avisos, "CAR vizinhos", fontes.car_vizinhos, bbox, p["uf"], p["cod_imovel"])
     rios = _tenta(avisos, "Rios", fontes.rios, bbox)
+    from . import drenagem
+    try:  # complemento: sem ele a APP usa só a base do Ibama
+        corregos = drenagem.corregos_imovel(imovel)
+    except Exception as e:
+        corregos = None
+        avisos.append(f"Relevo (córregos pequenos) não consultado: {str(e)[:80]}")
 
     cena = None
     if com_imagem:
@@ -89,7 +95,7 @@ def coletar(cod_imovel: str, com_imagem=True):
             avisos.append("Comparação 2008 x hoje não feita: faltou imagem sem nuvem da estação seca")
 
     return dict(imovel=imovel, bbox=bbox, camadas=camadas, prodes=prodes_gdf,
-                vizinhos=vizinhos, rios=rios, cena=cena, avisos=avisos, l08=l08, lhoje=lhoje)
+                vizinhos=vizinhos, rios=rios, corregos=corregos, cena=cena, avisos=avisos, l08=l08, lhoje=lhoje)
 
 
 def _desc_embargo(row):
@@ -207,7 +213,8 @@ def analisar(d) -> tuple[Resultado, dict]:
             from . import prada
             a_, b_, dentro_, _ = extras["uso"]
             t_, crs_, px_ = grade
-            pr = prada.analisar(imovel, d["rios"], r.modulos_fiscais, a_, b_, dentro_, px_, t_, crs_)
+            pr = prada.analisar(imovel, d["rios"], r.modulos_fiscais, a_, b_, dentro_, px_, t_, crs_,
+                                corregos=d.get("corregos"))
             extras["prada"] = pr.pop("_mapa") + (t_,)
             r.prada = pr
         except Exception as e:  # complemento: não derruba a ficha
@@ -373,6 +380,7 @@ def desenhar(r: Resultado, d, extras, caminho_pdf):
         y -= 0.02
         fontes_txt = [
             "CAR: base pública do SICAR (geoserver.car.gov.br), consultada na data da ficha.",
+            "Córregos prováveis (pág. do PRADA): relevo do Copernicus DEM 30 m (ESA, cópia AWS Open Data).",
             "PRODES Mata Atlântica e Cerrado: INPE/TerraBrasilis. Ano PRODES N = ago/(N-1) a jul/N.",
             "Embargos Ibama e ICMBio, UCs, terras indígenas, assentamentos INCRA, florestas públicas "
             "e rios: Ibama (pamgia.ibama.gov.br).",
@@ -562,13 +570,19 @@ def _pagina_prada(pdf, r: Resultado, d, extras, total, pagina):
     ax.imshow(img, cmap=cmap, vmin=0, vmax=4, interpolation="nearest", extent=ext)
     if d["rios"] is not None and not d["rios"].empty:
         d["rios"].to_crs(4326).plot(ax=ax, color="#1565c0", linewidth=0.9)
+    cg = d.get("corregos")
+    if cg is not None and not cg["linhas"].empty:
+        cg["linhas"].plot(ax=ax, color="#29b6f6", linewidth=0.6)
+        if not cg["nascentes"].empty:
+            cg["nascentes"].plot(ax=ax, color="#0d47a1", markersize=5)
     d["imovel"].to_crs(4326).boundary.plot(ax=ax, color="black", linewidth=0.8)
     ax.set_xlim(ext[0], ext[1]); ax.set_ylim(ext[2], ext[3])
     ax.set_axis_off()
     ax.legend(handles=[Patch(color="#2e7d32", label="Vegetação nativa hoje"),
                        Patch(color="#c62828", label="APP de rio a recompor"),
                        Patch(color="#ffb74d", label="Sugestão de área para a Reserva Legal"),
-                       Patch(color="#e0e0e0", label="Uso atual (lavoura, pasto etc.)")],
+                       Patch(color="#e0e0e0", label="Uso atual (lavoura, pasto etc.)")]
+              + ([Patch(color="#29b6f6", label="Córrego provável (relevo) e nascente")] if p.get("usa_relevo") else []),
               loc="upper center", bbox_to_anchor=(0.5, -0.01), ncol=2, fontsize=7.5, frameon=False)
     y = 0.43
     linhas = [
@@ -576,6 +590,8 @@ def _pagina_prada(pdf, r: Resultado, d, extras, total, pagina):
         (f"Faixa a recompor em área consolidada ({_br(p['modulos'])} módulos fiscais)", f"{p['faixa_app_m']:.0f} m"),
         ("Nascentes estimadas no imóvel (raio de 15 m a recompor)", f"{p.get('nascentes', 0)}"),
         ("APP total (rios 30 m e nascentes 50 m, dentro do imóvel)", f"{_br(p['app_ha'])} ha"),
+        *([("   dos quais em córregos prováveis tirados do relevo", f"{_br(p['app_relevo_ha'])} ha")]
+          if p.get("usa_relevo") else []),
         ("Vegetação nativa dentro da APP hoje", f"{_br(p['nativa_app_ha'])} ha"),
         ("A recompor: faixa de área consolidada", f"{_br(p['app_recompor_consolidada_ha'])} ha"),
         ("A recompor: mata tirada depois de jul/2008 (faixa cheia)", f"{_br(p['app_recompor_pos2008_ha'])} ha"),
@@ -597,7 +613,7 @@ def _pagina_prada(pdf, r: Resultado, d, extras, total, pagina):
                      color=VERMELHO if destaque and not v.startswith("0,0") else "black")
         y -= 0.02
     if not p["tem_rios"]:
-        fig.text(0.08, y, "Nenhum rio da base do Ibama cruza o imóvel: confira nascentes e córregos em campo.",
+        fig.text(0.08, y, "Nenhum rio ou córrego foi achado no imóvel: confira nascentes e córregos em campo.",
                  fontsize=8, color=AMARELO)
         y -= 0.02
     if p.get("agua_ha", 0) >= 1:
@@ -609,9 +625,12 @@ def _pagina_prada(pdf, r: Resultado, d, extras, total, pagina):
                                 "corredores. A RL também pode ser compensada fora do imóvel (art. 66).", 105):
             fig.text(0.08, y, ln, fontsize=8)
             y -= 0.016
-    expl = ("Como foi feito: rios da base do Ibama, uso do solo do MapBiomas (pixel de 30 m) e as regras dos "
+    fonte_rios = ("rios da base do Ibama mais córregos prováveis tirados do relevo (Copernicus DEM 30 m; nascentes "
+                  "= cabeceiras desses córregos, a conferir)" if p.get("usa_relevo") else
+                  "rios da base do Ibama (nascentes = pontas de rio da base)")
+    expl = ("Como foi feito: " + fonte_rios + ", uso do solo do MapBiomas (pixel de 30 m) e as regras dos "
             "arts. 4º, 12, 15, 61-A e 67 da Lei 12.651/2012 e 14, 27, 28 e 32 da Lei SP 15.684/2015 (PRA paulista), "
-            "com rios de até 10 m de largura. Nascentes vêm das pontas de rio da base. Não entram lagos, veredas, "
+            "com rios de até 10 m de largura. Não entram lagos, veredas, "
             "topos de morro nem a dispensa de RL por desmate legal na época (art. 27 da lei paulista). Os números são uma "
             "estimativa para começar o projeto: o profissional responsável deve conferir em campo, ajustar e assinar.")
     y = 0.075

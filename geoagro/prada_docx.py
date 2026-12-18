@@ -29,7 +29,7 @@ def cronograma(app_ha: float, rl_ha: float, etapas: int = 10, anos_por_etapa: in
     return linhas
 
 
-def _mapa_png(nat, app, sug, dentro, depois, transform, imovel, rios) -> bytes:
+def _mapa_png(nat, app, sug, dentro, depois, transform, imovel, rios, corregos=None) -> bytes:
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -49,6 +49,10 @@ def _mapa_png(nat, app, sug, dentro, depois, transform, imovel, rios) -> bytes:
               vmin=0, vmax=4, interpolation="nearest", extent=ext)
     if rios is not None and not rios.empty:
         rios.to_crs(4326).plot(ax=ax, color="#1565c0", linewidth=0.8)
+    if corregos is not None and not corregos["linhas"].empty:
+        corregos["linhas"].plot(ax=ax, color="#29b6f6", linewidth=0.6)
+        if not corregos["nascentes"].empty:
+            corregos["nascentes"].plot(ax=ax, color="#0d47a1", markersize=6)
     imovel.to_crs(4326).boundary.plot(ax=ax, color="black", linewidth=0.8)
     ax.set_xlim(ext[0], ext[1])
     ax.set_ylim(ext[2], ext[3])
@@ -112,6 +116,8 @@ def gerar(r, d, extras, caminho: str):
         (f"Faixa de APP de rio em área consolidada ({_br(p['modulos'])} MF)", f"{p['faixa_app_m']:.0f} m"),
         ("Nascentes estimadas no imóvel", str(p.get("nascentes", 0))),
         ("APP total dentro do imóvel", f"{_br(p['app_ha'])} ha"),
+        *([("  dos quais em córregos prováveis tirados do relevo", f"{_br(p['app_relevo_ha'])} ha")]
+          if p.get("usa_relevo") else []),
         ("Vegetação nativa dentro da APP", f"{_br(p['nativa_app_ha'])} ha"),
         ("APP a recompor (área consolidada)", f"{_br(p['app_recompor_consolidada_ha'])} ha"),
         ("APP a recompor (mata tirada depois de 22/07/2008)", f"{_br(p['app_recompor_pos2008_ha'])} ha"),
@@ -127,7 +133,8 @@ def gerar(r, d, extras, caminho: str):
                           "(APP de 5 a 30 m, art. 14 §7º da Lei SP 15.684/2015) ou reservatório (APP da licença).")
 
     doc.add_heading("4. Localização proposta", level=2)
-    doc.add_picture(io.BytesIO(_mapa_png(nat, app, sug, dentro, depois, t, d["imovel"], d["rios"])), width=Cm(15))
+    doc.add_picture(io.BytesIO(_mapa_png(nat, app, sug, dentro, depois, t, d["imovel"], d["rios"],
+                                          d.get("corregos"))), width=Cm(15))
     doc.add_paragraph("A área sugerida para a Reserva Legal fica junto à vegetação e à APP existentes, para "
                       "formar corredores. Ela pode ser trocada por compensação fora do imóvel (art. 66 da Lei "
                       "12.651/2012), quando couber.")
@@ -154,8 +161,16 @@ def gerar(r, d, extras, caminho: str):
         doc.add_paragraph("Não foi estimada área a recompor.")
 
     doc.add_heading("7. Limitações deste rascunho", level=2)
-    for t_ in ["Rios da base do Ibama (escala regional: córregos pequenos podem faltar), considerados com até "
-               "10 m de largura; nascentes estimadas pelas pontas dos trechos de rio. Conferir em campo.",
+    if p.get("usa_relevo"):
+        lim = (d.get("corregos") or {}).get("limite_ha", 20)
+        rios_txt = ("Rios da base do Ibama somados aos córregos prováveis tirados do relevo (Copernicus DEM 30 m, "
+                    f"onde a água de mais de {lim:.0f} ha se junta), todos com até 10 m de largura. Nascentes = "
+                    "cabeceiras desses córregos. O relevo é modelo de superfície e pode errar sob mata ou em "
+                    "área plana: conferir cada córrego e nascente em campo ou em imagem.")
+    else:
+        rios_txt = ("Rios da base do Ibama (escala regional: córregos pequenos podem faltar), considerados com até "
+                    "10 m de largura; nascentes estimadas pelas pontas dos trechos de rio. Conferir em campo.")
+    for t_ in [rios_txt,
                "Uso do solo do MapBiomas, pixel de 30 m: faixas estreitas têm erro maior.",
                "Não considera veredas, topos de morro nem a dispensa de Reserva Legal por supressão "
                "feita conforme a lei da época (art. 27 da Lei SP 15.684/2015).",
@@ -165,5 +180,5 @@ def gerar(r, d, extras, caminho: str):
     doc.add_heading("8. Responsável técnico", level=2)
     for k in ["Nome:", "Formação / registro no conselho (CREA ou CRBio):", "ART nº:", "Data e assinatura:"]:
         doc.add_paragraph(k + " ______________________________")
-    doc.add_paragraph().add_run(f"Fontes: CAR (SICAR), Ibama, INPE (PRODES), MapBiomas. Gerado em {r.gerado_em}.").italic = True
+    doc.add_paragraph().add_run(f"Fontes: CAR (SICAR), Ibama, INPE (PRODES), MapBiomas, Copernicus DEM (ESA). Gerado em {r.gerado_em}.").italic = True
     doc.save(caminho)
