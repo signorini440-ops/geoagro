@@ -30,3 +30,11 @@ python -m geoagro.web --porta 8000
 ```
 
 Abra http://localhost:8000, digite o código do CAR e baixe a ficha. As fichas ficam em `fichas_web/`. Use `--host 0.0.0.0` para abrir na rede.
+
+
+## Página, carteira e cópias locais
+
+- `python -m geoagro.web --porta 8000` abre a página (ficha, rascunho do PRADA em Word e a Carteira).
+- `python -m geoagro.monitor` checa a carteira (desmate PRODES/DETER e embargos novos); `--incluir CAR --nome X` inclui.
+- `python -m geoagro.copias` baixa/atualiza as cópias do CAR e do PRODES da região (usadas quando os servidores caem).
+- `instalador/`: arquivos .bat do PC Windows (instalar, abrir, checar carteira).
