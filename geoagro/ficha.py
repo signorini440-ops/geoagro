@@ -552,6 +552,19 @@ def _json_default(o):
     return str(o)
 
 
+def _texto_agua(p) -> str:
+    """Explica como a água do imóvel foi tratada (lagoa natural x represa)."""
+    partes = [f"Há {_br(p['agua_ha'])} ha de água no imóvel."]
+    if p.get("lagoas"):
+        partes.append(f"{p['lagoas']} corpo(s) d'água isolado(s) de córrego foram tratados como lagoa natural "
+                      f"(APP de {p['faixa_lagoa_m']:.0f} m em área consolidada; 50 m cheia).")
+    if p.get("represas"):
+        partes.append(f"{p['represas']} no caminho de rio ou córrego foram tratados como represa: "
+                      "a APP é a da licença (art. 4º, III).")
+    partes.append("Conferir em campo se cada um é natural ou artificial.")
+    return " ".join(partes)
+
+
 def _pagina_prada(pdf, r: Resultado, d, extras, total, pagina):
     from matplotlib.colors import ListedColormap as LC
     from matplotlib.patches import Patch
@@ -592,7 +605,9 @@ def _pagina_prada(pdf, r: Resultado, d, extras, total, pagina):
         ("APP de rio", None),
         (f"Faixa a recompor em área consolidada ({_br(p['modulos'])} módulos fiscais)", f"{p['faixa_app_m']:.0f} m"),
         ("Nascentes estimadas no imóvel (raio de 15 m a recompor)", f"{p.get('nascentes', 0)}"),
-        ("APP total (rios 30 m e nascentes 50 m, dentro do imóvel)", f"{_br(p['app_ha'])} ha"),
+        *([(f"Lagoas naturais prováveis (1 ha ou mais; faixa de {p['faixa_lagoa_m']:.0f} m)", f"{p['lagoas']}")]
+          if p.get("lagoas") else []),
+        ("APP total (rios 30 m, nascentes e lagoas 50 m, dentro do imóvel)", f"{_br(p['app_ha'])} ha"),
         *([("   dos quais em córregos prováveis tirados do relevo", f"{_br(p['app_relevo_ha'])} ha")]
           if p.get("usa_relevo") else []),
         ("Vegetação nativa dentro da APP hoje", f"{_br(p['nativa_app_ha'])} ha"),
@@ -620,9 +635,10 @@ def _pagina_prada(pdf, r: Resultado, d, extras, total, pagina):
                  fontsize=8, color=AMARELO)
         y -= 0.02
     if p.get("agua_ha", 0) >= 1:
-        fig.text(0.08, y, f"Há {_br(p['agua_ha'])} ha de água no imóvel: se for lagoa natural, a APP é de 5 a 30 m; "
-                 "se for represa, vale a licença.", fontsize=8, color=AMARELO)
-        y -= 0.02
+        txt = _texto_agua(p)
+        for ln in textwrap.wrap(txt, 110):
+            fig.text(0.08, y, ln, fontsize=8, color=AMARELO)
+            y -= 0.016
     if p["rl_deficit_ha"] > 0:
         for ln in textwrap.wrap("A sugestão laranja junta a nova RL à mata e à APP que já existem, formando "
                                 "corredores. A RL também pode ser compensada fora do imóvel (art. 66).", 105):
@@ -633,7 +649,7 @@ def _pagina_prada(pdf, r: Resultado, d, extras, total, pagina):
                   "rios da base do Ibama (nascentes = pontas de rio da base)")
     expl = ("Como foi feito: " + fonte_rios + ", uso do solo do MapBiomas (pixel de 30 m) e as regras dos "
             "arts. 4º, 12, 15, 61-A e 67 da Lei 12.651/2012 e 14, 27, 28 e 32 da Lei SP 15.684/2015 (PRA paulista), "
-            "com rios de até 10 m de largura. Não entram lagos, veredas, "
+            "com rios de até 10 m de largura. Lagoas: água do MapBiomas isolada de córrego. Não entram veredas, "
             "topos de morro nem a dispensa de RL por desmate legal na época (art. 27 da lei paulista). Os números são uma "
             "estimativa para começar o projeto: o profissional responsável deve conferir em campo, ajustar e assinar.")
     y = 0.075

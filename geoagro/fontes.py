@@ -96,6 +96,10 @@ def car_por_codigo(cod_imovel: str) -> gpd.GeoDataFrame:
             gdf = gpd.read_file(cache)
             gdf.attrs["do_cache"] = True
             return gdf
+        gdf = car_local(cod=cod)
+        if gdf is not None and not gdf.empty:
+            gdf.attrs["do_cache"] = True
+            return gdf
         raise FonteIndisponivel(
             "O servidor público do CAR (geoserver.car.gov.br) não respondeu. "
             "A ficha precisa dele para achar o imóvel; tente de novo mais tarde.") from e
@@ -110,7 +114,47 @@ def car_por_codigo(cod_imovel: str) -> gpd.GeoDataFrame:
     return gdf
 
 
+def _copia_car() -> str:
+    import os
+    return os.environ.get("GEOAGRO_CAR_LOCAL", "/mnt/project-files/geoagro/cache_car/car_oeste_sp.gpkg")
+
+
+def car_local(cod: str | None = None, bbox=None) -> gpd.GeoDataFrame | None:
+    """CARs da cópia guardada da região. Por código ou por caixa; None se não há cópia
+    ou se a caixa sai da área coberta."""
+    import os
+    import pyogrio
+    from shapely.geometry import box
+    arq = _copia_car()
+    if not os.path.exists(arq):
+        return None
+    if cod is not None:
+        if not re.fullmatch(r"[A-Z]{2}-\d{7}-[0-9A-Z]{4,40}", cod):
+            return None
+        g = gpd.read_file(arq, where=f"cod_imovel = '{cod}'")
+    else:
+        info = pyogrio.read_info(arq)
+        cobre = (info.get("layer_metadata") or {}).get("cobertura")
+        if not cobre or not box(*map(float, cobre.split(","))).contains(box(*bbox)):
+            return None
+        g = gpd.read_file(arq, bbox=tuple(bbox))
+    return g if g.crs else g.set_crs(4326)
+
+
 def car_vizinhos(bbox, uf: str, excluir: str | None = None, limite=500) -> gpd.GeoDataFrame:
+    try:
+        gdf = _car_vizinhos_online(bbox, uf, limite)
+    except FonteIndisponivel:
+        gdf = car_local(bbox=bbox)
+        if gdf is None:
+            raise
+        gdf.attrs["da_copia"] = True
+    if excluir and not gdf.empty:
+        gdf = gdf[gdf["cod_imovel"] != excluir]
+    return gdf
+
+
+def _car_vizinhos_online(bbox, uf: str, limite=500) -> gpd.GeoDataFrame:
     minx, miny, maxx, maxy = bbox
     r = _get(CAR_WFS, {
         "service": "WFS", "version": "2.0.0", "request": "GetFeature",
@@ -118,10 +162,7 @@ def car_vizinhos(bbox, uf: str, excluir: str | None = None, limite=500) -> gpd.G
         "count": limite,
         "CQL_FILTER": f"BBOX(geo_area_imovel,{minx},{miny},{maxx},{maxy},'CRS:84')",
     })
-    gdf = _gdf(r.json())
-    if excluir and not gdf.empty:
-        gdf = gdf[gdf["cod_imovel"] != excluir]
-    return gdf
+    return _gdf(r.json())
 
 
 # ---------------------------------------------------------------- PRODES

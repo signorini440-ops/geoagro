@@ -115,6 +115,8 @@ def gerar(r, d, extras, caminho: str):
     for k, v in [
         (f"Faixa de APP de rio em área consolidada ({_br(p['modulos'])} MF)", f"{p['faixa_app_m']:.0f} m"),
         ("Nascentes estimadas no imóvel", str(p.get("nascentes", 0))),
+        *([(f"Lagoas naturais prováveis (faixa de {p['faixa_lagoa_m']:.0f} m em área consolidada)",
+             f"{p['lagoas']} ({_br(p['lagoas_ha'])} ha de espelho d'água)")] if p.get("lagoas") else []),
         ("APP total dentro do imóvel", f"{_br(p['app_ha'])} ha"),
         *([("  dos quais em córregos prováveis tirados do relevo", f"{_br(p['app_relevo_ha'])} ha")]
           if p.get("usa_relevo") else []),
@@ -129,8 +131,8 @@ def gerar(r, d, extras, caminho: str):
         c = tab.add_row().cells
         c[0].text, c[1].text = k, v
     if p.get("agua_ha", 0) >= 1:
-        doc.add_paragraph(f"Há {_br(p['agua_ha'])} ha de água no imóvel. Conferir se é lagoa natural "
-                          "(APP de 5 a 30 m, art. 14 §7º da Lei SP 15.684/2015) ou reservatório (APP da licença).")
+        from .ficha import _texto_agua
+        doc.add_paragraph(_texto_agua(p))
 
     doc.add_heading("4. Localização proposta", level=2)
     doc.add_picture(io.BytesIO(_mapa_png(nat, app, sug, dentro, depois, t, d["imovel"], d["rios"],
