@@ -116,7 +116,8 @@ def car_por_codigo(cod_imovel: str) -> gpd.GeoDataFrame:
 
 def _copia_car() -> str:
     import os
-    return os.environ.get("GEOAGRO_CAR_LOCAL", "/mnt/project-files/geoagro/cache_car/car_oeste_sp.gpkg")
+    pasta = os.environ.get("GEOAGRO_CACHE_CAR", "/mnt/project-files/geoagro/cache_car")
+    return os.environ.get("GEOAGRO_CAR_LOCAL", os.path.join(pasta, "car_oeste_sp.gpkg"))
 
 
 def car_local(cod: str | None = None, bbox=None) -> gpd.GeoDataFrame | None:
@@ -178,7 +179,8 @@ PRODES_BIOMAS = {
 
 def _copia_prodes() -> str:
     import os
-    return os.environ.get("GEOAGRO_PRODES_LOCAL", "/mnt/project-files/geoagro/cache_prodes/prodes_oeste_sp.gpkg")
+    pasta = os.path.dirname(os.path.normpath(os.environ.get("GEOAGRO_CACHE_CAR", "/mnt/project-files/geoagro/cache_car")))
+    return os.environ.get("GEOAGRO_PRODES_LOCAL", os.path.join(pasta, "cache_prodes", "prodes_oeste_sp.gpkg"))
 
 
 def prodes_local(bbox) -> gpd.GeoDataFrame | None:

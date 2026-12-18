@@ -60,7 +60,7 @@ def coletar(cod_imovel: str, com_imagem=True):
     bbox_justo = tuple(imovel.total_bounds)
     avisos: list[str] = []
     if imovel.attrs.get("do_cache"):
-        avisos.append("Servidor do CAR fora do ar: limite do imóvel tirado da cópia guardada na última consulta")
+        avisos.append("Servidor do CAR fora do ar: limite do imóvel tirado da cópia guardada")
 
     camadas = {}
     for nome, svc in fontes.CAMADAS_RESTRICAO.items():
@@ -652,9 +652,10 @@ def _pagina_prada(pdf, r: Resultado, d, extras, total, pagina):
             "com rios de até 10 m de largura. Lagoas: água do MapBiomas isolada de córrego. Não entram veredas, "
             "topos de morro nem a dispensa de RL por desmate legal na época (art. 27 da lei paulista). Os números são uma "
             "estimativa para começar o projeto: o profissional responsável deve conferir em campo, ajustar e assinar.")
-    y = 0.075
-    for ln in textwrap.wrap(expl, 120):
-        fig.text(0.06, y, ln, fontsize=7.2, color="#424242")
-        y -= 0.014
+    ys = 0.012 + 0.012 * len(textwrap.wrap(expl, 135))   # texto termina no pé da página
+    y = min(ys, y - 0.01)
+    for ln in textwrap.wrap(expl, 135):
+        fig.text(0.06, y, ln, fontsize=6.6, color="#424242")
+        y -= 0.012
     pdf.savefig(fig)
     plt.close(fig)
