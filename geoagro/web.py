@@ -5,11 +5,15 @@ Depois abra http://localhost:8000 no navegador.
 Usa só a biblioteca padrão do Python (sem dependências novas).
 """
 import argparse
+import csv
 import html
+import io
+import json
 import os
 import re
 import threading
 import time
+import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
@@ -165,7 +169,95 @@ def _form(valor: str = "", msg: str = "") -> str:
             "<p><small>A ficha leva de meio minuto a alguns minutos, conforme os servidores públicos "
             "(CAR, INPE, Ibama) respondem.</small></p>"
             '<p><a href="/carteira">Carteira de imóveis (aviso de desmate ou embargo novo) →</a><br>'
+            '<a href="/lote">Vários imóveis de uma vez →</a><br>'
             '<a href="/escritorio">Dados do escritório (vão no rascunho do PRADA) →</a></p>')
+
+
+MAX_LOTE = 30
+SUFIXOS = (".pdf", "-PRADA.docx", "-PRADA-areas.kml", ".json")
+
+
+def ler_lote(texto: str) -> tuple[list[str], list[str]]:
+    """Separa os códigos (linhas, vírgulas ou ponto e vírgula). Devolve (válidos sem repetir, inválidos)."""
+    bons, ruins = [], []
+    for parte in re.split(r"[\n\r,;]+", texto or ""):
+        if not parte.strip():
+            continue
+        cod = normalizar(parte)
+        if cod is None:
+            ruins.append(parte.strip()[:60])
+        elif cod not in bons:
+            bons.append(cod)
+    return bons, ruins
+
+
+def _lote_form(valor: str = "", msg: str = "") -> str:
+    return (f'<p><a href="/">← Ficha de um imóvel</a></p><h2>Vários imóveis de uma vez</h2>{msg}'
+            '<form method="get" action="/lote"><label>Códigos do CAR (um por linha, até 30)</label>'
+            f'<textarea name="cars" rows="8" style="width:100%;font-size:1em;box-sizing:border-box">'
+            f'{html.escape(valor)}</textarea><button type="submit">Gerar todas</button></form>'
+            "<p><small>As fichas são feitas duas por vez. No fim dá para baixar tudo num arquivo só, "
+            "com uma planilha de resumo.</small></p>")
+
+
+def _lote_html(cods: list[str], ruins: list[str]) -> tuple[str, bool]:
+    linhas, falta = [], False
+    for cod in cods:
+        with _trava:
+            t = dict(_trabalhos.get(cod) or {"estado": "gerando", "inicio": time.time()})
+        c = html.escape(cod)
+        if t["estado"] == "gerando":
+            falta = True
+            sit = f"gerando... {int(time.time() - t['inicio'])} s"
+        elif t["estado"] == "erro":
+            sit = f'<span class="erro">não deu certo: {html.escape(t["erro"][:120])}</span>'
+        else:
+            al = t.get("alertas") or []
+            sit = (f'<span class="alerta">{len(al)} alerta(s)</span>' if al else '<span class="ok">sem alerta</span>')
+            sit += f' · <a href="/ficha?car={c}">abrir</a>'
+        linhas.append(f"<tr><td><small>{c}</small></td><td>{sit}</td></tr>")
+    aviso = (f'<p class="erro">Códigos ignorados (formato errado): {html.escape(", ".join(ruins))}</p>' if ruins else "")
+    cab = "\n".join(cods)
+    from urllib.parse import quote
+    botao = ("" if falta else
+             f'<a class="botao" href="/lote/baixar?cars={quote(",".join(cods))}">Baixar tudo (arquivo .zip)</a>')
+    rodape = ("<small>Esta página se atualiza sozinha.</small>" if falta else "")
+    return (f'<p><a href="/">← Ficha de um imóvel</a></p><h2>Vários imóveis ({len(cods)})</h2>{aviso}'
+            f"<table>{''.join(linhas)}</table>{botao}<p>{rodape}</p>"
+            f'<details><summary>Outra lista</summary>{_lote_form(cab)}</details>'), falta
+
+
+def _num(v):
+    return f"{v:.2f}".replace(".", ",") if isinstance(v, (int, float)) else ""
+
+
+def zip_lote(cods: list[str], pasta: str) -> bytes:
+    """Junta os arquivos já gerados e uma planilha de resumo (CSV que abre no Excel)."""
+    buf = io.BytesIO()
+    tab = io.StringIO()
+    w = csv.writer(tab, delimiter=";")
+    w.writerow(["Código do CAR", "Município", "Área (ha)", "Alertas", "APP total (ha)", "APP a recompor (ha)",
+                "Reserva Legal que falta (ha)", "Nascentes", "Situação"])
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for cod in cods:
+            base = os.path.join(pasta, cod)
+            achou = False
+            for suf in SUFIXOS:
+                if os.path.exists(base + suf):
+                    z.write(base + suf, f"{cod}/{cod}{suf}")
+                    achou = True
+            try:
+                with open(base + ".json", encoding="utf-8") as f:
+                    r = json.load(f)
+            except (OSError, ValueError):
+                r = {}
+            p = r.get("prada") or {}
+            al = [c.get("nome", "") for c in r.get("checagens") or [] if c.get("encontrados")]
+            w.writerow([cod, r.get("municipio", ""), _num(r.get("area_calculada_ha")), " | ".join(al),
+                        _num(p.get("app_ha")), _num(p.get("app_recompor_ha")), _num(p.get("rl_deficit_ha")),
+                        p.get("nascentes", ""), "ok" if achou else "não gerada"])
+        z.writestr("resumo.csv", "\ufeff" + tab.getvalue())
+    return buf.getvalue()
 
 
 def _sem_endereco(aviso: str) -> str:
@@ -257,6 +349,29 @@ def criar_servidor(porta: int, pasta: str, gerar=None, host: str = "127.0.0.1", 
             if u.path == "/carteira":
                 corpo, atualizar = _carteira_html()
                 return self._enviar(_pagina(corpo, atualizar))
+            if u.path == "/lote":
+                texto = (q.get("cars") or [""])[0]
+                if not texto.strip():
+                    return self._enviar(_pagina(_lote_form()))
+                cods, ruins = ler_lote(texto)
+                if not cods:
+                    return self._enviar(_pagina(_lote_form(texto, '<p class="erro">Nenhum código válido.</p>')), status=400)
+                if len(cods) > MAX_LOTE:
+                    msg = f'<p class="erro">São {len(cods)} códigos; o máximo é {MAX_LOTE} por vez.</p>'
+                    return self._enviar(_pagina(_lote_form(texto, msg)), status=400)
+                for cod in cods:
+                    with _trava:
+                        t = _trabalhos.get(cod)
+                    if not t or t["estado"] == "erro":
+                        iniciar(cod, pasta, gerar)
+                corpo, atualizar = _lote_html(cods, ruins)
+                return self._enviar(_pagina(corpo, atualizar))
+            if u.path == "/lote/baixar":
+                cods, _ = ler_lote((q.get("cars") or [""])[0])
+                if not cods or len(cods) > MAX_LOTE:
+                    return self._enviar(_pagina('<p class="erro">Lista inválida.</p>'), status=400)
+                return self._enviar(zip_lote(cods, pasta), "application/zip",
+                                    extra={"Content-Disposition": 'attachment; filename="fichas-GeoAgro.zip"'})
             if u.path == "/ficha":
                 texto = (q.get("car") or [""])[0]
                 cod = normalizar(texto)
