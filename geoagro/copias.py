@@ -47,6 +47,7 @@ def baixar_prodes(arq: str | None = None, passo=0.5, log=print):
                 except fontes.FonteIndisponivel as e:
                     log(f"PRODES {b}: {e}; tentando de novo")
                     time.sleep(15)
+                    fontes._fora_desde.clear()   # aqui vale insistir
             else:
                 raise fontes.FonteIndisponivel(f"PRODES não baixou o trecho {b}; cópia antiga mantida")
     g = gpd.GeoDataFrame(pd.concat([p for p in partes if not p.empty], ignore_index=True), crs=4326)

@@ -72,3 +72,26 @@ def test_copias_baixa_prodes_por_trechos(tmp_path, monkeypatch):
     assert len(chamadas) == 2
     monkeypatch.setenv("GEOAGRO_PRODES_LOCAL", str(arq))
     assert len(fontes.prodes_local((-50.7, -21.95, -50.4, -21.7))) == 1
+
+
+def test_servidor_que_caiu_nao_e_insistido(monkeypatch):
+    import requests
+    chamadas = []
+
+    def falha(*a, **k):
+        chamadas.append(1)
+        raise requests.ConnectionError("caiu")
+    monkeypatch.setattr(fontes.SESSAO, "get", falha)
+    monkeypatch.setattr(fontes.time, "sleep", lambda s: None)
+    monkeypatch.setattr(fontes, "_fora_desde", {})
+    import pytest
+    with pytest.raises(fontes.FonteIndisponivel):
+        fontes._get("https://exemplo.gov.br/wfs", tentativas=3)
+    assert len(chamadas) == 3
+    with pytest.raises(fontes.FonteIndisponivel):
+        fontes._get("https://exemplo.gov.br/outra", tentativas=3)
+    assert len(chamadas) == 3                      # nem tentou: caiu há pouco
+    monkeypatch.setattr(fontes, "PAUSA_FORA_S", 0)
+    with pytest.raises(fontes.FonteIndisponivel):
+        fontes._get("https://exemplo.gov.br/wfs", tentativas=1)
+    assert len(chamadas) == 4                      # passou a pausa: tenta de novo
