@@ -9,7 +9,8 @@ Regras usadas (Lei 12.651/2012, Código Florestal), de forma simplificada:
 - Reserva Legal: 20% da área (fora da Amazônia, art. 12). Imóvel de até 4 MF: basta a vegetação
   nativa que existia em 22/07/2008 (art. 67). A APP pode entrar no cálculo da RL (art. 15).
 Nascentes: raio de 15 m (consolidada) ou 50 m (mata tirada depois de 2008); são estimadas pelas pontas
-de rio da base do Ibama. Lagos e represas: só avisa a área de água (MapBiomas) para conferir.
+de rio da base do Ibama ou cabeceiras dos córregos do relevo (drenagem.py).
+Lagoas naturais: água do MapBiomas (≥1 ha) que não toca rio/córrego; a que toca é tratada como represa.
 O que não entra: veredas, topo de morro, rios mais largos que 10 m.
 """
 from __future__ import annotations
@@ -60,12 +61,53 @@ def nascentes(rios_m: gpd.GeoDataFrame | None, imovel_m):
     return [p for p in pts if imovel_m.contains(p)] if pts else []
 
 
-def _faixa(imovel_m, rios_m, largura, pontos=(), raio=0.0):
+LAGOA_CHEIA_M = 50.0     # lagoa natural em zona rural com até 20 ha (art. 4º, II, b)
+LAGOA_MIN_HA = 1.0       # abaixo de 1 ha não há APP (art. 4º, § 4º)
+
+
+def lagoas(depois, dentro, transform, crs, rios_m, imovel_m):
+    """Corpos d'água do MapBiomas no imóvel, separados em lagoa natural provável
+    (isolada de rio/córrego) e represa provável (no caminho de um rio/córrego).
+    Devolve (lagoas_m [polígonos], n_represas)."""
+    from rasterio.features import shapes
+    from shapely.geometry import shape
+    from shapely.ops import unary_union
+    agua = (depois == AGUA) & dentro
+    if not agua.any():
+        return [], 0
+    polis = [shape(g) for g, v in shapes(agua.astype(np.uint8), mask=agua, transform=transform) if v == 1]
+    polis = list(gpd.GeoSeries(polis, crs=crs).to_crs(ALBERS_BR))
+    linhas = rios_m.union_all() if rios_m is not None and not rios_m.empty else None
+    lag, rep = [], 0
+    for p in polis:
+        if p.area / 10_000 < LAGOA_MIN_HA:
+            continue
+        if linhas is not None and p.buffer(30).intersects(linhas):
+            rep += 1
+        else:
+            lag.append(p)
+    return lag, rep
+
+
+def faixa_lagoa_consolidada(modulos: float) -> float:
+    """Lei SP 15.684/2015, art. 14 (e art. 61-A, § 6º, Lei 12.651): lagoas naturais em área consolidada."""
+    if modulos <= 1:
+        return 5.0
+    if modulos <= 2:
+        return 8.0
+    if modulos <= 4:
+        return 15.0
+    return 30.0
+
+
+def _faixa(imovel_m, rios_m, largura, pontos=(), raio=0.0, lagoas_m=(), lag_larg=0.0):
     from shapely.ops import unary_union
     partes = []
     if rios_m is not None and not rios_m.empty and largura > 0:
         partes.append(rios_m.buffer(largura).union_all())
     partes += [p.buffer(raio) for p in pontos] if raio > 0 else []
+    # a faixa da lagoa é medida da margem para fora: o espelho d'água não é APP
+    partes += [p.buffer(lag_larg).difference(p) for p in lagoas_m] if lag_larg > 0 else []
     if not partes:
         return None
     g = unary_union(partes).intersection(imovel_m)
@@ -126,8 +168,11 @@ def analisar(imovel: gpd.GeoDataFrame, rios: gpd.GeoDataFrame | None, modulos: f
         nasc = [p for p in corregos["nascentes"].to_crs(ALBERS_BR).geometry if imovel_m.contains(p)]
     else:
         nasc = nascentes(rios_m, imovel_m)
-    cons = _faixa(imovel_m, rios_m, larg, nasc, NASCENTE_CONS_M)
-    cheia = _faixa(imovel_m, rios_m, APP_CHEIA_M, nasc, NASCENTE_CHEIA_M)
+    lag, n_rep = lagoas(depois, dentro, transform, crs, rios_m, imovel_m)
+    cons = _faixa(imovel_m, rios_m, larg, nasc, NASCENTE_CONS_M, lag, faixa_lagoa_consolidada(modulos))
+    cheia = _faixa(imovel_m, rios_m, APP_CHEIA_M, nasc, NASCENTE_CHEIA_M, lag, LAGOA_CHEIA_M)
+    cheia_rios = _faixa(imovel_m, rios_m, APP_CHEIA_M, nasc, NASCENTE_CHEIA_M) if lag else cheia
+    _ha = lambda g: g.area / 10_000 if g is not None else 0.0  # noqa: E731
     anel = cheia.difference(cons) if cheia is not None and cons is not None else None
 
     nat_a = np.isin(antes, list(NATIVA)) & dentro
@@ -176,8 +221,11 @@ def analisar(imovel: gpd.GeoDataFrame, rios: gpd.GeoDataFrame | None, modulos: f
         "tem_rios": cheia is not None,
         "nascentes": len(nasc),
         "usa_relevo": corregos is not None and not corregos["linhas"].empty,
-        "app_relevo_ha": max(0.0, app_ha - (so_ibama.area / 10_000 if so_ibama is not None else 0.0))
+        "app_lagoa_ha": max(0.0, _ha(cheia) - _ha(cheia_rios)),
+        "app_relevo_ha": max(0.0, _ha(cheia_rios) - _ha(so_ibama))
         if corregos is not None and not corregos["linhas"].empty else 0.0,
+        "lagoas": len(lag), "lagoas_ha": sum(p.area for p in lag) / 10_000, "represas": n_rep,
+        "faixa_lagoa_m": faixa_lagoa_consolidada(modulos),
         "agua_ha": float((dentro & (depois == AGUA)).sum() * px_ha),
         "_mapa": (nat_d, px_app, sug),
     }

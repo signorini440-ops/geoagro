@@ -74,3 +74,21 @@ def test_cronograma_comeca_pela_app():
     assert c[0]["app_ha"] == 10 and c[0]["rl_ha"] == 0
     assert c[2]["app_ha"] == 10 and c[3]["rl_ha"] == 10
     assert abs(c[-1]["acumulado_ha"] - 100) < 1e-9
+
+
+def test_lagoa_isolada_vira_app_e_represa_nao():
+    passo = 30 / 111_000
+    x0, y0 = -51.0, -22.0
+    imovel = gpd.GeoDataFrame(geometry=[box(x0, y0 - 30 * passo, x0 + 30 * passo, y0)], crs=4326)
+    t = from_origin(x0, y0, passo, passo)
+    dentro = np.ones((30, 30), bool)
+    depois = np.full((30, 30), 15)
+    depois[5:10, 5:10] = 33            # lagoa isolada: 25 px = 2,25 ha
+    depois[20:25, 20:25] = 33          # água no caminho do rio = represa
+    meio = x0 + 22.5 * passo
+    rios = gpd.GeoDataFrame(geometry=[LineString([(meio, y0 + passo), (meio, y0 - 31 * passo)])], crs=4326)
+    r = prada.analisar(imovel, rios, 8, depois, depois, dentro, 0.09, t, "EPSG:4326")
+    assert r["lagoas"] == 1 and r["represas"] == 1
+    assert 2.0 < r["lagoas_ha"] < 2.6
+    assert r["app_lagoa_ha"] > 1.5          # anel de 50 m em volta de ~150 m x 150 m
+    assert r["faixa_lagoa_m"] == 30
