@@ -66,6 +66,9 @@ def coletar(cod_imovel: str, com_imagem=True):
     for nome, svc in fontes.CAMADAS_RESTRICAO.items():
         camadas[nome] = _tenta(avisos, nome, fontes.arcgis, svc, bbox_justo)
     prodes_gdf = _tenta(avisos, "PRODES", fontes.prodes, bbox_justo)
+    if prodes_gdf is not None and prodes_gdf.attrs.get("da_copia"):
+        avisos.append("PRODES: site do INPE fora do ar; usada a cópia da região guardada em "
+                      f"{prodes_gdf.attrs.get('data_copia') or 'data anterior'}")
     vizinhos = _tenta(avisos, "CAR vizinhos", fontes.car_vizinhos, bbox, p["uf"], p["cod_imovel"])
     rios = _tenta(avisos, "Rios", fontes.rios, bbox)
     from . import drenagem

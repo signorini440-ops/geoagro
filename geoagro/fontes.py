@@ -135,8 +135,46 @@ PRODES_BIOMAS = {
 }
 
 
+def _copia_prodes() -> str:
+    import os
+    return os.environ.get("GEOAGRO_PRODES_LOCAL", "/mnt/project-files/geoagro/cache_prodes/prodes_oeste_sp.gpkg")
+
+
+def prodes_local(bbox) -> gpd.GeoDataFrame | None:
+    """PRODES da cópia guardada da região (Oeste Paulista). None se a caixa sai da cópia."""
+    import os
+    from shapely.geometry import box
+    arq = _copia_prodes()
+    if not os.path.exists(arq):
+        return None
+    import pyogrio
+    info = pyogrio.read_info(arq, force_total_bounds=True)
+    cobre = (info.get("layer_metadata") or {}).get("cobertura")
+    caixa = tuple(float(v) for v in cobre.split(",")) if cobre else tuple(info["total_bounds"])
+    if not box(*caixa).contains(box(*bbox)):
+        return None
+    g = gpd.read_file(arq, bbox=tuple(bbox))
+    if g.crs is None:
+        g = g.set_crs(4326)
+    g.attrs["data_copia"] = (info.get("layer_metadata") or {}).get("baixado_em", "")
+    return g
+
+
 def prodes(bbox, biomas=("Mata Atlântica", "Cerrado")) -> gpd.GeoDataFrame:
-    """Polígonos de desmatamento anual do PRODES (INPE) na caixa do imóvel."""
+    """Polígonos de desmatamento anual do PRODES (INPE) na caixa do imóvel.
+
+    Se o INPE não responde, usa a cópia guardada da região (atributo attrs["da_copia"])."""
+    try:
+        return _prodes_online(bbox, biomas)
+    except FonteIndisponivel:
+        g = prodes_local(bbox)
+        if g is None:
+            raise
+        g.attrs["da_copia"] = True
+        return g
+
+
+def _prodes_online(bbox, biomas) -> gpd.GeoDataFrame:
     minx, miny, maxx, maxy = bbox
     partes = []
     for bioma in biomas:
