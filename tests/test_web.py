@@ -121,3 +121,18 @@ def test_pagina_carteira(tmp_path, monkeypatch):
         assert "Nenhum imóvel" in corpo.decode()
     finally:
         srv.shutdown()
+
+
+def test_dados_do_escritorio(tmp_path, monkeypatch):
+    monkeypatch.setenv("GEOAGRO_CONFIG", str(tmp_path / "config.json"))
+    srv = web.criar_servidor(0, str(tmp_path), gerar=_falso_gerar)
+    base = f"http://127.0.0.1:{srv.server_address[1]}"
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        st, corpo = _post(base + "/escritorio", {"consultoria": "Verde Consultoria", "responsavel": "Ana <x>",
+                                                 "registro": "CREA 123"})
+        assert st == 200 and "Salvo" in corpo.decode() and "Ana &lt;x&gt;" in corpo.decode()
+        from geoagro import config
+        assert config.ler()["consultoria"] == "Verde Consultoria"
+    finally:
+        srv.shutdown()

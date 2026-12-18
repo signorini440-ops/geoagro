@@ -80,6 +80,12 @@ def gerar(r, d, extras, caminho: str):
     estilo.font.name = "Calibri"
     estilo.font.size = Pt(10.5)
 
+    from . import config
+    cfg = config.ler()
+    if cfg["consultoria"]:
+        sec = doc.sections[0]
+        cab = sec.header.paragraphs[0]
+        cab.text = cfg["consultoria"] + (f" · {cfg['contato']}" if cfg["contato"] else "")
     doc.add_heading("Projeto de Recomposição de Áreas Degradadas e Alteradas (PRADA)", level=1)
     doc.add_paragraph().add_run("RASCUNHO gerado automaticamente pela GeoAgro a partir de bases públicas. "
                                 "Deve ser conferido em campo, completado e assinado pelo responsável técnico.").italic = True
@@ -217,7 +223,10 @@ def gerar(r, d, extras, caminho: str):
         doc.add_paragraph(t_, style="List Bullet")
 
     doc.add_heading("9. Responsável técnico", level=2)
-    for k in ["Nome:", "Formação / registro no conselho (CREA ou CRBio):", "ART nº:", "Data e assinatura:"]:
-        doc.add_paragraph(k + " ______________________________")
+    for k, v in [("Nome:", cfg["responsavel"]), ("Formação / registro no conselho (CREA ou CRBio):", cfg["registro"]),
+                 ("Empresa:", cfg["consultoria"]), ("ART nº:", ""), ("Data e assinatura:", "")]:
+        if k == "Empresa:" and not v:
+            continue
+        doc.add_paragraph(f"{k} {v or '______________________________'}")
     doc.add_paragraph().add_run(f"Fontes: CAR (SICAR), Ibama, INPE (PRODES), MapBiomas, Copernicus DEM (ESA). Gerado em {r.gerado_em}.").italic = True
     doc.save(caminho)

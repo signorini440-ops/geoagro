@@ -13,7 +13,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from . import ficha, monitor
+from . import config, ficha, monitor
 
 CODIGO = re.compile(r"^[A-Z]{2}-\d{7}-[0-9A-Z]{4,40}$")
 MAX_SIMULTANEAS = 2
@@ -135,6 +135,16 @@ def _carteira_html(msg: str = "") -> tuple[str, bool]:
             rodando)
 
 
+def _escritorio_html(msg: str = "") -> str:
+    c = config.ler()
+    campos = "".join(f'<label>{html.escape(rot)}</label><input type="text" name="{k}" value="{html.escape(c[k])}">'
+                     for k, rot in config.CAMPOS.items())
+    return (f'<p><a href="/">← Ficha de um imóvel</a></p><h2>Dados do escritório</h2>{msg}'
+            f'<form method="post" action="/escritorio">{campos}<button type="submit">Salvar</button></form>'
+            "<p><small>Esses dados entram no cabeçalho e na assinatura do rascunho do PRADA em Word. "
+            "Valem para as próximas fichas.</small></p>")
+
+
 def _pagina(corpo: str, atualizar: bool = False) -> bytes:
     meta = '<meta http-equiv="refresh" content="5">' if atualizar else ""
     return (f'<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8">'
@@ -151,7 +161,8 @@ def _form(valor: str = "", msg: str = "") -> str:
             f'<button type="submit">Gerar ficha</button></form>{msg}'
             "<p><small>A ficha leva de meio minuto a alguns minutos, conforme os servidores públicos "
             "(CAR, INPE, Ibama) respondem.</small></p>"
-            '<p><a href="/carteira">Carteira de imóveis (aviso de desmate ou embargo novo) →</a></p>')
+            '<p><a href="/carteira">Carteira de imóveis (aviso de desmate ou embargo novo) →</a><br>'
+            '<a href="/escritorio">Dados do escritório (vão no rascunho do PRADA) →</a></p>')
 
 
 def _sem_endereco(aviso: str) -> str:
@@ -219,6 +230,9 @@ def criar_servidor(porta: int, pasta: str, gerar=None, host: str = "127.0.0.1", 
                     c = monitor.ler()
                     monitor.remover(c, normalizar(car) or "")
                     monitor.gravar(c)
+            elif u.path == "/escritorio":
+                config.gravar({k: (q.get(k) or [""])[0] for k in config.CAMPOS})
+                return self._enviar(_pagina(_escritorio_html('<p class="ok">Salvo.</p>')))
             elif u.path == "/carteira/checar":
                 if not _checagem["rodando"]:
                     _checagem["rodando"] = True
@@ -235,6 +249,8 @@ def criar_servidor(porta: int, pasta: str, gerar=None, host: str = "127.0.0.1", 
             q = parse_qs(u.query)
             if u.path == "/":
                 return self._enviar(_pagina(_form()))
+            if u.path == "/escritorio":
+                return self._enviar(_pagina(_escritorio_html()))
             if u.path == "/carteira":
                 corpo, atualizar = _carteira_html()
                 return self._enviar(_pagina(corpo, atualizar))
