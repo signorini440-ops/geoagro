@@ -35,7 +35,8 @@ def _rodar(cod: str, pasta: str, gerar):
             r = gerar(cod, base + ".pdf", base + ".json")
             alertas = [c["nome"] for c in r.checagens if c["encontrados"]]
             info = {"estado": "pronto", "area": r.area_calculada_ha, "alertas": alertas, "avisos": list(r.avisos),
-                    "prada": os.path.exists(base + "-PRADA.docx")}
+                    "prada": os.path.exists(base + "-PRADA.docx"),
+                    "kml": os.path.exists(base + "-PRADA-areas.kml")}
         except Exception as e:  # noqa: BLE001
             info = {"estado": "erro", "erro": str(e)}
     with _trava:
@@ -175,6 +176,8 @@ def _estado_html(cod: str, t: dict) -> tuple[str, bool]:
     return (f'<div class="caixa"><b>{c}</b> · {area} ha<ul>{lista}{avisos}</ul>'
             f'<a class="botao" href="/baixar/{c}.pdf">Baixar a ficha (PDF)</a> '
             + (f'<a class="botao" href="/baixar/{c}-PRADA.docx">Rascunho do PRADA (Word)</a> ' if t.get("prada") else "")
+            + (f'<a class="botao" href="/baixar/{c}-PRADA-areas.kml">Áreas do PRADA (Google Earth)</a> '
+               if t.get("kml") else "")
             + f'<a href="/baixar/{c}.json">dados (JSON)</a></div><h3>Outro imóvel</h3>{_form()}'), False
 
 
@@ -250,15 +253,18 @@ def criar_servidor(porta: int, pasta: str, gerar=None, host: str = "127.0.0.1", 
                         return self._enviar(b"", status=303, extra={"Location": f"/ficha?car={cod}"})
                 corpo, atualizar = _estado_html(cod, t)
                 return self._enviar(_pagina(corpo, atualizar))
-            m = re.fullmatch(r"/baixar/([A-Z0-9-]+?)(-PRADA\.docx|\.pdf|\.json)", u.path)
+            m = re.fullmatch(r"/baixar/([A-Z0-9-]+?)(-PRADA\.docx|-PRADA-areas\.kml|\.pdf|\.json)", u.path)
             if m and normalizar(m.group(1)) == m.group(1):
                 arq = os.path.join(pasta, f"{m.group(1)}{m.group(2)}")
                 if os.path.exists(arq):
                     with open(arq, "rb") as f:
                         dados = f.read()
-                    tipo = {".pdf": "application/pdf", ".json": "application/json"}.get(
+                    tipo = {".pdf": "application/pdf", ".json": "application/json",
+                            "-PRADA-areas.kml": "application/vnd.google-earth.kml+xml"}.get(
                         m.group(2), "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
-                    nome = f"PRADA-{m.group(1)}.docx" if m.group(2).endswith("docx") else f"ficha-{m.group(1)}{m.group(2)}"
+                    nome = {"-PRADA.docx": f"PRADA-{m.group(1)}.docx",
+                            "-PRADA-areas.kml": f"PRADA-areas-{m.group(1)}.kml"}.get(m.group(2),
+                                                                                     f"ficha-{m.group(1)}{m.group(2)}")
                     return self._enviar(dados, tipo, extra={"Content-Disposition": f'attachment; filename="{nome}"'})
             return self._enviar(_pagina('<p class="erro">Página não encontrada.</p><a href="/">Voltar</a>'), status=404)
 

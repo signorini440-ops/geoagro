@@ -228,4 +228,5 @@ def analisar(imovel: gpd.GeoDataFrame, rios: gpd.GeoDataFrame | None, modulos: f
         "faixa_lagoa_m": faixa_lagoa_consolidada(modulos),
         "agua_ha": float((dentro & (depois == AGUA)).sum() * px_ha),
         "_mapa": (nat_d, px_app, sug),
+        "_app_geom": cheia,
     }

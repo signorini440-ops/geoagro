@@ -219,6 +219,8 @@ def analisar(d) -> tuple[Resultado, dict]:
             pr = prada.analisar(imovel, d["rios"], r.modulos_fiscais, a_, b_, dentro_, px_, t_, crs_,
                                 corregos=d.get("corregos"))
             extras["prada"] = pr.pop("_mapa") + (t_,)
+            extras["prada_crs"] = crs_
+            extras["prada_app_geom"] = pr.pop("_app_geom", None)
             r.prada = pr
         except Exception as e:  # complemento: não derruba a ficha
             r.avisos.append(f"Rascunho do PRADA não processado: {str(e)[:100]}")
@@ -533,6 +535,14 @@ def gerar(cod_imovel: str, caminho_pdf: str, caminho_json: str | None = None, co
     if r.prada and "prada" in extras:
         try:
             from . import prada_docx
+            from . import prada_areas
+            nat, app, sug, t_ = extras["prada"]
+            crs_ = extras.get("prada_crs", "EPSG:4326")
+            try:
+                extras["prada_areas"] = prada_areas.poligonos(app, sug, t_, crs_, extras.get("prada_app_geom"))
+                prada_areas.gravar_kml(extras["prada_areas"], caminho_pdf[:-4] + "-PRADA-areas.kml")
+            except Exception as e:  # noqa: BLE001
+                r.avisos.append(f"Mapa das áreas do PRADA (KML) não gerado: {str(e)[:100]}")
             prada_docx.gerar(r, d, extras, caminho_docx_prada(caminho_pdf))
         except Exception as e:  # complemento: não derruba a ficha
             r.avisos.append(f"Rascunho do PRADA em Word não gerado: {str(e)[:100]}")

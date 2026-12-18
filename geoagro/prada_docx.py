@@ -162,7 +162,44 @@ def gerar(r, d, extras, caminho: str):
     else:
         doc.add_paragraph("Não foi estimada área a recompor.")
 
-    doc.add_heading("7. Limitações deste rascunho", level=2)
+    doc.add_heading("7. Lançamento no SiCAR-SP (módulo PRA)", level=2)
+    doc.add_paragraph("No SiCAR-SP, o PRADA tem um formulário por área a recompor (diagnóstico, ao menos uma foto "
+                      "panorâmica, estratégia e cronograma) e um cronograma de monitoramento. As áreas abaixo "
+                      "estão no arquivo KML que acompanha este rascunho (abre no Google Earth e no QGIS). Pedaços a "
+                      "menos de 100 m entre si foram juntados numa área só. Por seguir os pixels do mapa, a soma "
+                      "do KML pode diferir alguns por cento da tabela da seção 3.")
+    areas = extras.get("prada_areas")
+    if areas is not None and len(areas):
+        tab = doc.add_table(rows=1, cols=5)
+        tab.style = "Light Grid Accent 1"
+        for i, h in enumerate(["Área", "Tipo", "Área (ha)", "Latitude", "Longitude"]):
+            tab.rows[0].cells[i].text = h
+        mostrar = areas.head(40)
+        for _, a in mostrar.iterrows():
+            c = tab.add_row().cells
+            c[0].text, c[1].text, c[2].text = a["id"], a["tipo"], _br(a["area_ha"])
+            c[3].text, c[4].text = f"{a['lat']:.5f}".replace(".", ","), f"{a['lon']:.5f}".replace(".", ",")
+        if len(areas) > len(mostrar):
+            doc.add_paragraph(f"(mais {len(areas) - len(mostrar)} áreas pequenas no arquivo KML)")
+    else:
+        doc.add_paragraph("Não há área a recompor estimada.")
+    doc.add_paragraph("Monitoramento (Manual de Monitoramento do PRADA, SiCAR-SP): até 6 monitoramentos em até 20 "
+                      "anos. No 1º (2 anos) informa-se só o percentual de cobertura do solo com vegetação nativa; "
+                      "nos seguintes, os demais indicadores do grupo de vegetação (Grupo 1: florestas ombrófilas e "
+                      "estacionais; Grupo 2: cerradão e cerrado; Grupo 3: campos). Parcelas de 4 x 25 m, desenhadas "
+                      "no mapa, com fotos datadas. O envio não pode ser editado depois.")
+    tab = doc.add_table(rows=1, cols=3)
+    tab.style = "Light Grid Accent 1"
+    for i, h in enumerate(["Monitoramento", "Ano", "O que informar"]):
+        tab.rows[0].cells[i].text = h
+    for n, ano, o in [(1, 2, "Cobertura do solo com vegetação nativa (%)"), (2, 4, "[indicadores do grupo]"),
+                      (3, 6, "[indicadores do grupo]"), (4, 10, "[indicadores do grupo]"),
+                      (5, 15, "[indicadores do grupo]"), (6, 20, "[indicadores do grupo]")]:
+        c = tab.add_row().cells
+        c[0].text, c[1].text, c[2].text = f"{n}º", f"{ano}º", o
+    doc.add_paragraph("Grupo de vegetação: [preencher]. Datas sugeridas: ajustar ao Termo de Compromisso.")
+
+    doc.add_heading("8. Limitações deste rascunho", level=2)
     if p.get("usa_relevo"):
         lim = (d.get("corregos") or {}).get("limite_ha", 20)
         rios_txt = ("Rios da base do Ibama somados aos córregos prováveis tirados do relevo (Copernicus DEM 30 m, "
@@ -179,7 +216,7 @@ def gerar(r, d, extras, caminho: str):
                "Não substitui vistoria, levantamento topográfico nem a análise do órgão ambiental."]:
         doc.add_paragraph(t_, style="List Bullet")
 
-    doc.add_heading("8. Responsável técnico", level=2)
+    doc.add_heading("9. Responsável técnico", level=2)
     for k in ["Nome:", "Formação / registro no conselho (CREA ou CRBio):", "ART nº:", "Data e assinatura:"]:
         doc.add_paragraph(k + " ______________________________")
     doc.add_paragraph().add_run(f"Fontes: CAR (SICAR), Ibama, INPE (PRODES), MapBiomas, Copernicus DEM (ESA). Gerado em {r.gerado_em}.").italic = True
