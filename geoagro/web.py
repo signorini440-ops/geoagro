@@ -13,7 +13,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from . import ficha
+from . import ficha, monitor
 
 CODIGO = re.compile(r"^[A-Z]{2}-\d{7}-[0-9A-Z]{4,40}$")
 MAX_SIMULTANEAS = 2
@@ -61,8 +61,77 @@ input[type=text]{width:100%;font-size:1.05em;padding:10px;box-sizing:border-box;
 button,.botao{background:#2e7d32;color:#fff;border:0;border-radius:6px;padding:10px 18px;font-size:1em;
  margin-top:10px;cursor:pointer;text-decoration:none;display:inline-block}
 .erro{color:#c62828} .ok{color:#2e7d32} .alerta{color:#c62828} .caixa{background:#f5f5f5;padding:12px 16px;border-radius:8px}
-small{color:#666}
+small{color:#666} table{width:100%;border-collapse:collapse;margin:12px 0}
+td{border-bottom:1px solid #ddd;padding:8px 4px;vertical-align:top} label{display:block;margin-top:8px}
+button.link{background:none;color:#c62828;padding:0 0 0 8px;margin:0;font-size:.9em;text-decoration:underline}
 </style>"""
+
+
+_checagem = {"rodando": False, "erro": ""}
+
+
+def _checar_fundo(checar=None):
+    checar = checar or monitor.checar_carteira
+    try:
+        with _trava:
+            c = monitor.ler()
+        checar(c, log=lambda *_: None)
+        with _trava:
+            atual = monitor.ler()          # junta com o que foi incluído durante a checagem
+            atual["visto"].update(c["visto"])
+            atual["historico"], atual["ultima"] = c["historico"], c.get("ultima")
+            monitor.gravar(atual)
+        _checagem["erro"] = ""
+    except Exception as e:  # noqa: BLE001
+        _checagem["erro"] = str(e)[:200]
+    finally:
+        _checagem["rodando"] = False
+
+
+def _carteira_html(msg: str = "") -> tuple[str, bool]:
+    with _trava:
+        c = monitor.ler()
+    ult = c["historico"][0] if c["historico"] else None
+    novos = {}
+    if ult:
+        for i in ult["imoveis"]:
+            novos[i["car"]] = i
+    linhas = []
+    for im in c["imoveis"]:
+        cod = html.escape(im["car"])
+        nome = html.escape(im.get("nome") or "")
+        r = novos.get(im["car"])
+        if r is None:
+            sit = "<small>ainda não checado</small>"
+        elif r.get("erro"):
+            sit = '<span class="erro">não foi possível checar</span>'
+        else:
+            nv = [n for n in r["novos"] if not n["primeira_checagem"]]
+            sit = ("".join(f'<div class="alerta">NOVO: {html.escape(n["fonte"])} {html.escape(n["data"])} · '
+                           f'{str(n["area_ha"]).replace(".", ",")} ha</div>' for n in nv)
+                   or '<span class="ok">nada novo</span>')
+            if r.get("falhas"):
+                sit += f'<div><small>não consultado: {html.escape(", ".join(f.split(":")[0] for f in r["falhas"]))}</small></div>'
+        linhas.append(
+            f"<tr><td><b>{nome}</b><br><small>{cod}</small></td><td>{sit}</td>"
+            f'<td><a href="/ficha?car={cod}">ficha</a><form method="post" action="/carteira/remover" '
+            f'style="display:inline"><input type="hidden" name="car" value="{cod}">'
+            f'<button class="link" type="submit">tirar</button></form></td></tr>')
+    tabela = ('<table>' + "".join(linhas) + "</table>") if linhas else "<p>Nenhum imóvel na carteira ainda.</p>"
+    rodando = _checagem["rodando"]
+    topo = (f'<p>Última checagem: <b>{html.escape(c.get("ultima") or "nunca")}</b></p>'
+            + ('<p>Checando os imóveis... <small>a página se atualiza sozinha</small></p>' if rodando else
+               '<form method="post" action="/carteira/checar"><button type="submit">Checar agora</button></form>')
+            + (f'<p class="erro">{html.escape(_checagem["erro"])}</p>' if _checagem["erro"] else ""))
+    form = ('<h3>Incluir imóvel</h3><form method="post" action="/carteira/incluir">'
+            '<label>Código do CAR</label><input type="text" name="car" placeholder="SP-3541406-...">'
+            '<label>Nome (opcional)</label><input type="text" name="nome" placeholder="Fazenda Boa Vista">'
+            '<button type="submit">Incluir</button></form>')
+    expl = ("<p><small>A checagem procura desmatamento novo (PRODES e alertas DETER do INPE) e embargos novos "
+            "(Ibama e ICMBio) dentro de cada imóvel. Na primeira vez, o que já existe fica registrado e não vira "
+            "aviso; depois, só aparece o que for novo.</small></p>")
+    return (f'<p><a href="/">← Ficha de um imóvel</a></p><h2>Carteira de imóveis</h2>{msg}{topo}{tabela}{form}{expl}',
+            rodando)
 
 
 def _pagina(corpo: str, atualizar: bool = False) -> bytes:
@@ -80,7 +149,8 @@ def _form(valor: str = "", msg: str = "") -> str:
             f'placeholder="SP-3541406-89F96C1155B2471A9A1EF8AD591E9B8A" autofocus>'
             f'<button type="submit">Gerar ficha</button></form>{msg}'
             "<p><small>A ficha leva de meio minuto a alguns minutos, conforme os servidores públicos "
-            "(CAR, INPE, Ibama) respondem.</small></p>")
+            "(CAR, INPE, Ibama) respondem.</small></p>"
+            '<p><a href="/carteira">Carteira de imóveis (aviso de desmate ou embargo novo) →</a></p>')
 
 
 def _sem_endereco(aviso: str) -> str:
@@ -108,7 +178,7 @@ def _estado_html(cod: str, t: dict) -> tuple[str, bool]:
             + f'<a href="/baixar/{c}.json">dados (JSON)</a></div><h3>Outro imóvel</h3>{_form()}'), False
 
 
-def criar_servidor(porta: int, pasta: str, gerar=None, host: str = "127.0.0.1") -> ThreadingHTTPServer:
+def criar_servidor(porta: int, pasta: str, gerar=None, host: str = "127.0.0.1", checar=None) -> ThreadingHTTPServer:
     os.makedirs(pasta, exist_ok=True)
 
     class Pagina(BaseHTTPRequestHandler):
@@ -121,11 +191,50 @@ def criar_servidor(porta: int, pasta: str, gerar=None, host: str = "127.0.0.1") 
             self.end_headers()
             self.wfile.write(corpo)
 
+        def do_POST(self):  # noqa: N802
+            u = urlparse(self.path)
+            origem = self.headers.get("Origin") or self.headers.get("Referer") or ""
+            host = self.headers.get("Host") or ""
+            if origem and urlparse(origem).netloc != host:   # só aceita formulário da própria página
+                return self._enviar(_pagina('<p class="erro">Pedido recusado.</p>'), status=403)
+            n = min(int(self.headers.get("Content-Length") or 0), 10_000)
+            q = parse_qs(self.rfile.read(n).decode("utf-8", "replace"))
+            car = (q.get("car") or [""])[0]
+            msg = ""
+            if u.path == "/carteira/incluir":
+                cod = normalizar(car)
+                if not cod:
+                    msg = '<p class="erro">Código do CAR inválido.</p>'
+                else:
+                    with _trava:
+                        c = monitor.ler()
+                        novo = monitor.incluir(c, cod, (q.get("nome") or [""])[0])
+                        monitor.gravar(c)
+                    msg = '<p class="ok">Incluído.</p>' if novo else "<p>Esse imóvel já estava na carteira.</p>"
+            elif u.path == "/carteira/remover":
+                with _trava:
+                    c = monitor.ler()
+                    monitor.remover(c, normalizar(car) or "")
+                    monitor.gravar(c)
+            elif u.path == "/carteira/checar":
+                if not _checagem["rodando"]:
+                    _checagem["rodando"] = True
+                    threading.Thread(target=_checar_fundo, args=(checar,), daemon=True).start()
+            else:
+                return self._enviar(_pagina('<p class="erro">Página não encontrada.</p>'), status=404)
+            if msg:
+                corpo, atualizar = _carteira_html(msg)
+                return self._enviar(_pagina(corpo, atualizar), status=200 if "ok" in msg or "já" in msg else 400)
+            return self._enviar(b"", status=303, extra={"Location": "/carteira"})
+
         def do_GET(self):  # noqa: N802
             u = urlparse(self.path)
             q = parse_qs(u.query)
             if u.path == "/":
                 return self._enviar(_pagina(_form()))
+            if u.path == "/carteira":
+                corpo, atualizar = _carteira_html()
+                return self._enviar(_pagina(corpo, atualizar))
             if u.path == "/ficha":
                 texto = (q.get("car") or [""])[0]
                 cod = normalizar(texto)

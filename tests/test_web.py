@@ -65,3 +65,54 @@ def test_pagina_gera_e_baixa(tmp_path):
 def test_aviso_sem_endereco():
     a = "PRODES: fonte fora do ar no momento (https://terrabrasilis.dpi.inpe.br/geoserver/x/ows: HTTP 5)"
     assert web._sem_endereco(a) == "PRODES: fonte fora do ar no momento"
+
+
+def _post(url, dados, origem=None):
+    import urllib.parse
+    req = urllib.request.Request(url, data=urllib.parse.urlencode(dados).encode(), method="POST")
+    if origem:
+        req.add_header("Origin", origem)
+    try:
+        with urllib.request.urlopen(req) as r:
+            return r.status, r.read()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read()
+
+
+def test_pagina_carteira(tmp_path, monkeypatch):
+    monkeypatch.setenv("GEOAGRO_CARTEIRA", str(tmp_path / "carteira.json"))
+
+    def checar(c, log=None):
+        rel = {"data": "18/12/2026 10:00", "imoveis": [
+            {"car": i["car"], "nome": i["nome"], "falhas": [],
+             "novos": [{"fonte": "Alerta DETER (Cerrado)", "data": "2026-12-01", "area_ha": 2.5,
+                        "primeira_checagem": False}]} for i in c["imoveis"]], "total_novos": 1}
+        c["historico"] = [rel]
+        c["ultima"] = rel["data"]
+        return rel
+    srv = web.criar_servidor(0, str(tmp_path), gerar=_falso_gerar, checar=checar)
+    base = f"http://127.0.0.1:{srv.server_address[1]}"
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        st, corpo = _get(base + "/carteira")
+        assert st == 200 and "Nenhum imóvel" in corpo.decode()
+        st, corpo = _post(base + "/carteira/incluir", {"car": COD.lower(), "nome": "Fazenda <b>X</b>"})
+        assert st == 200 and "Incluído" in corpo.decode()
+        assert "Fazenda &lt;b&gt;X&lt;/b&gt;" in corpo.decode()
+        st, _ = _post(base + "/carteira/incluir", {"car": "lixo"})
+        assert st == 400
+        st, _ = _post(base + "/carteira/incluir", {"car": COD}, origem="http://site-malicioso.com")
+        assert st == 403
+        st, corpo = _post(base + "/carteira/checar", {})
+        for _ in range(50):
+            if not web._checagem["rodando"]:
+                break
+            time.sleep(0.05)
+        st, corpo = _get(base + "/carteira")
+        t = corpo.decode()
+        assert "NOVO: Alerta DETER (Cerrado) 2026-12-01" in t and "18/12/2026 10:00" in t
+        _post(base + "/carteira/remover", {"car": COD})
+        st, corpo = _get(base + "/carteira")
+        assert "Nenhum imóvel" in corpo.decode()
+    finally:
+        srv.shutdown()

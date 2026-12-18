@@ -197,6 +197,8 @@ def main(argv=None):
     ap.add_argument("--incluir", metavar="CAR")
     ap.add_argument("--nome", default="")
     ap.add_argument("--remover", metavar="CAR")
+    ap.add_argument("--aviso", metavar="ARQUIVO",
+                    help="se houver novidade, grava o resumo neste arquivo (ex.: na Área de Trabalho)")
     a = ap.parse_args(argv)
     c = ler()
     if a.incluir:
@@ -210,6 +212,9 @@ def main(argv=None):
     rel = checar_carteira(c)
     gravar(c)
     print(texto(rel))
+    if a.aviso and rel["total_novos"]:
+        with open(a.aviso, "w", encoding="utf-8") as f:
+            f.write(texto(rel) + "\n\nVeja os detalhes em http://localhost:8000/carteira\n")
 
 
 if __name__ == "__main__":
