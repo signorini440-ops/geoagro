@@ -130,9 +130,12 @@ def test_dados_do_escritorio(tmp_path, monkeypatch):
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     try:
         st, corpo = _post(base + "/escritorio", {"consultoria": "Verde Consultoria", "responsavel": "Ana <x>",
-                                                 "registro": "CREA 123"})
+                                                 "registro": "CREA 123", "relevo": "nao"})
         assert st == 200 and "Salvo" in corpo.decode() and "Ana &lt;x&gt;" in corpo.decode()
         from geoagro import config
         assert config.ler()["consultoria"] == "Verde Consultoria"
+        assert config.limite_relevo() is None and 'value="nao" selected' in corpo.decode()
+        config.gravar({"relevo": "xyz"})
+        assert config.limite_relevo() == 20.0
     finally:
         srv.shutdown()
