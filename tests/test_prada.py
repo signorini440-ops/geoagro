@@ -92,3 +92,21 @@ def test_lagoa_isolada_vira_app_e_represa_nao():
     assert 2.0 < r["lagoas_ha"] < 2.6
     assert r["app_lagoa_ha"] > 1.5          # anel de 50 m em volta de ~150 m x 150 m
     assert r["faixa_lagoa_m"] == 30
+
+
+def test_areas_do_prada_viram_poligonos_e_kml(tmp_path):
+    from geoagro import prada_areas
+    passo = 30 / 111_000
+    t = from_origin(-51.0, -22.0, passo, passo)
+    app = np.zeros((20, 20), bool)
+    app[:, 9:11] = True                 # faixa de rio
+    sug = np.zeros((20, 20), bool)
+    sug[0:5, 0:5] = True                # bloco de RL
+    sug[15:20, 15:20] = True            # outro bloco
+    g = prada_areas.poligonos(app, sug, t, "EPSG:4326")
+    assert list(g["id"]) == ["APP-01", "RL-01", "RL-02"]
+    assert 3.2 < g.loc[0, "area_ha"] < 4.0              # 40 px de ~0,09 ha
+    assert 2.0 < g.loc[1, "area_ha"] < 2.5              # 25 px
+    arq = prada_areas.gravar_kml(g, str(tmp_path / "areas.kml"))
+    lido = gpd.read_file(arq)
+    assert len(lido) == 3 and "APP-01" in set(lido["Name"])
