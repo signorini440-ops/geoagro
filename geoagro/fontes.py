@@ -237,6 +237,20 @@ def _prodes_online(bbox, biomas) -> gpd.GeoDataFrame:
         __import__("pandas").concat(partes, ignore_index=True), crs=4326)
 
 
+DETER_WFS = "https://terrabrasilis.dpi.inpe.br/geoserver/deter-cerrado-nb/ows"
+
+
+def deter(bbox) -> gpd.GeoDataFrame:
+    """Alertas DETER Cerrado (INPE, quase diários) na caixa. Mata Atlântica não tem DETER."""
+    minx, miny, maxx, maxy = bbox
+    r = _get(DETER_WFS, {
+        "service": "WFS", "version": "2.0.0", "request": "GetFeature",
+        "typeNames": "deter-cerrado-nb:deter_cerrado", "outputFormat": "application/json",
+        "bbox": f"{miny},{minx},{maxy},{maxx},urn:ogc:def:crs:EPSG::4326",
+    }, timeout=45, tentativas=2)
+    return _gdf(r.json())
+
+
 # ---------------------------------------------------------------- Ibama (ArcGIS)
 CAMADAS_RESTRICAO = {
     "Embargo Ibama": "adm_embargos_ibama_a",
