@@ -139,3 +139,37 @@ def test_dados_do_escritorio(tmp_path, monkeypatch):
         assert config.limite_relevo() == 20.0
     finally:
         srv.shutdown()
+
+
+def test_ler_lote():
+    bons, ruins = web.ler_lote("sp-3541406-AAAA1111\nSP-3541406-AAAA1111, xx; SP-3538303-BBBB2222")
+    assert bons == ["SP-3541406-AAAA1111", "SP-3538303-BBBB2222"] and ruins == ["xx"]
+
+
+def test_varios_imoveis_e_zip(tmp_path):
+    import io
+    import time
+    import urllib.parse
+    import zipfile
+    srv = web.criar_servidor(0, str(tmp_path), gerar=_falso_gerar)
+    base = f"http://127.0.0.1:{srv.server_address[1]}"
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        lista = "SP-3541406-LOTE0001\nSP-3541406-LOTE0002\nerrado"
+        url = base + "/lote?cars=" + urllib.parse.quote(lista)
+        for _ in range(50):
+            st, corpo = _get(url)
+            if "Baixar tudo" in corpo.decode():
+                break
+            time.sleep(0.1)
+        txt = corpo.decode()
+        assert st == 200 and "Baixar tudo" in txt and "errado" in txt
+        st, dados = _get(base + "/lote/baixar?cars=SP-3541406-LOTE0001,SP-3541406-LOTE0002")
+        z = zipfile.ZipFile(io.BytesIO(dados))
+        nomes = z.namelist()
+        assert "resumo.csv" in nomes and "SP-3541406-LOTE0002/SP-3541406-LOTE0002-PRADA.docx" in nomes
+        assert z.read("resumo.csv").decode("utf-8-sig").count("\n") == 3
+        st, _ = _get(base + "/lote?cars=" + urllib.parse.quote("\n".join(f"SP-3541406-X{i:04d}" for i in range(31))))
+        assert st == 400
+    finally:
+        srv.shutdown()
