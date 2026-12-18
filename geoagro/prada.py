@@ -110,12 +110,22 @@ def sugerir_rl(candidatos: np.ndarray, nativa: np.ndarray, n_pixels: int) -> np.
 
 def analisar(imovel: gpd.GeoDataFrame, rios: gpd.GeoDataFrame | None, modulos: float,
              antes: np.ndarray, depois: np.ndarray, dentro: np.ndarray, px_ha: float,
-             transform, crs) -> dict:
+             transform, crs, corregos: dict | None = None) -> dict:
+    """`corregos`: saída de drenagem.corregos_imovel (córregos e nascentes prováveis pelo relevo)."""
     imovel_m = imovel.to_crs(ALBERS_BR).union_all()
     area_ha = imovel_m.area / 10_000
     rios_m = rios.to_crs(ALBERS_BR) if rios is not None and not rios.empty else None
     larg = faixa_app_consolidada(modulos)
-    nasc = nascentes(rios_m, imovel_m)
+    so_ibama = _faixa(imovel_m, rios_m, APP_CHEIA_M, nascentes(rios_m, imovel_m), NASCENTE_CHEIA_M)
+    if corregos is not None and not corregos["linhas"].empty:
+        # relevo cobre os rios da base e acrescenta os córregos pequenos; as nascentes
+        # passam a ser as cabeceiras do relevo (as pontas da base são cortes de mapa)
+        rel = corregos["linhas"].to_crs(ALBERS_BR)
+        rios_m = rel if rios_m is None else gpd.GeoDataFrame(
+            geometry=list(rios_m.geometry) + list(rel.geometry), crs=ALBERS_BR)
+        nasc = [p for p in corregos["nascentes"].to_crs(ALBERS_BR).geometry if imovel_m.contains(p)]
+    else:
+        nasc = nascentes(rios_m, imovel_m)
     cons = _faixa(imovel_m, rios_m, larg, nasc, NASCENTE_CONS_M)
     cheia = _faixa(imovel_m, rios_m, APP_CHEIA_M, nasc, NASCENTE_CHEIA_M)
     anel = cheia.difference(cons) if cheia is not None and cons is not None else None
@@ -165,6 +175,9 @@ def analisar(imovel: gpd.GeoDataFrame, rios: gpd.GeoDataFrame | None, modulos: f
         "rl_sugerida_ha": float(sug.sum() * px_ha),
         "tem_rios": cheia is not None,
         "nascentes": len(nasc),
+        "usa_relevo": corregos is not None and not corregos["linhas"].empty,
+        "app_relevo_ha": max(0.0, app_ha - (so_ibama.area / 10_000 if so_ibama is not None else 0.0))
+        if corregos is not None and not corregos["linhas"].empty else 0.0,
         "agua_ha": float((dentro & (depois == AGUA)).sum() * px_ha),
         "_mapa": (nat_d, px_app, sug),
     }
