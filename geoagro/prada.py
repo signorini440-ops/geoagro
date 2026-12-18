@@ -8,7 +8,9 @@ Regras usadas (Lei 12.651/2012, Código Florestal), de forma simplificada:
 - Onde a mata existia em 2008 e foi tirada depois, vale a APP cheia de 30 m (art. 4º, rio até 10 m).
 - Reserva Legal: 20% da área (fora da Amazônia, art. 12). Imóvel de até 4 MF: basta a vegetação
   nativa que existia em 22/07/2008 (art. 67). A APP pode entrar no cálculo da RL (art. 15).
-O que não entra: nascentes, lagos, veredas, topo de morro, rios mais largos que 10 m.
+Nascentes: raio de 15 m (consolidada) ou 50 m (mata tirada depois de 2008); são estimadas pelas pontas
+de rio da base do Ibama. Lagos e represas: só avisa a área de água (MapBiomas) para conferir.
+O que não entra: veredas, topo de morro, rios mais largos que 10 m.
 """
 from __future__ import annotations
 
@@ -20,6 +22,9 @@ from .analise import ALBERS_BR
 from .usosolo import NATIVA
 
 APP_CHEIA_M = 30.0
+NASCENTE_CONS_M = 15.0   # art. 61-A §5º federal; art. 14 §6º Lei SP 15.684/2015
+NASCENTE_CHEIA_M = 50.0  # art. 4º IV
+AGUA = 33
 RL_PCT = 0.20
 # classes que não se recompõem com mata: água, área urbana, mineração
 NAO_RECOMPOE = {24, 30, 33, 31, 25}
@@ -37,10 +42,33 @@ def faixa_app_consolidada(modulos: float) -> float:
     return 30.0
 
 
-def _faixa(imovel_m, rios_m, largura):
-    if rios_m is None or rios_m.empty or largura <= 0:
+def nascentes(rios_m: gpd.GeoDataFrame | None, imovel_m):
+    """Pontas de rio que não encostam em outro trecho: aproximação das nascentes."""
+    from collections import Counter
+    from shapely.geometry import MultiPoint
+    if rios_m is None or rios_m.empty:
+        return []
+    pontas = Counter()
+    for g in rios_m.geometry:
+        for parte in getattr(g, "geoms", [g]):
+            c = list(parte.coords)
+            if len(c) >= 2:
+                pontas[(round(c[0][0], 1), round(c[0][1], 1))] += 1
+                pontas[(round(c[-1][0], 1), round(c[-1][1], 1))] += 1
+    from shapely.geometry import Point
+    pts = [Point(xy) for xy, n in pontas.items() if n == 1]
+    return [p for p in pts if imovel_m.contains(p)] if pts else []
+
+
+def _faixa(imovel_m, rios_m, largura, pontos=(), raio=0.0):
+    from shapely.ops import unary_union
+    partes = []
+    if rios_m is not None and not rios_m.empty and largura > 0:
+        partes.append(rios_m.buffer(largura).union_all())
+    partes += [p.buffer(raio) for p in pontos] if raio > 0 else []
+    if not partes:
         return None
-    g = rios_m.buffer(largura).union_all().intersection(imovel_m)
+    g = unary_union(partes).intersection(imovel_m)
     return None if g.is_empty else g
 
 
@@ -87,8 +115,9 @@ def analisar(imovel: gpd.GeoDataFrame, rios: gpd.GeoDataFrame | None, modulos: f
     area_ha = imovel_m.area / 10_000
     rios_m = rios.to_crs(ALBERS_BR) if rios is not None and not rios.empty else None
     larg = faixa_app_consolidada(modulos)
-    cons = _faixa(imovel_m, rios_m, larg)
-    cheia = _faixa(imovel_m, rios_m, APP_CHEIA_M)
+    nasc = nascentes(rios_m, imovel_m)
+    cons = _faixa(imovel_m, rios_m, larg, nasc, NASCENTE_CONS_M)
+    cheia = _faixa(imovel_m, rios_m, APP_CHEIA_M, nasc, NASCENTE_CHEIA_M)
     anel = cheia.difference(cons) if cheia is not None and cons is not None else None
 
     nat_a = np.isin(antes, list(NATIVA)) & dentro
@@ -135,5 +164,7 @@ def analisar(imovel: gpd.GeoDataFrame, rios: gpd.GeoDataFrame | None, modulos: f
         "rl_meta_ha": meta_rl, "rl_deficit_ha": deficit_rl,
         "rl_sugerida_ha": float(sug.sum() * px_ha),
         "tem_rios": cheia is not None,
+        "nascentes": len(nasc),
+        "agua_ha": float((dentro & (depois == AGUA)).sum() * px_ha),
         "_mapa": (nat_d, px_app, sug),
     }

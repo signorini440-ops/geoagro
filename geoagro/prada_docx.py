@@ -1,0 +1,169 @@
+"""Rascunho do PRADA em Word (.docx), para a consultoria editar, completar e assinar."""
+from __future__ import annotations
+
+import io
+
+import numpy as np
+
+
+def _br(v, casas=1):
+    return f"{v:,.{casas}f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def cronograma(app_ha: float, rl_ha: float, etapas: int = 10, anos_por_etapa: int = 2) -> list[dict]:
+    """1/10 da área a cada 2 anos, em 20 anos, começando pela APP (art. 28, p. único, Lei SP 15.684/2015)."""
+    total = app_ha + rl_ha
+    if total <= 0:
+        return []
+    passo = total / etapas
+    linhas, feito_app, feito_rl = [], 0.0, 0.0
+    for i in range(1, etapas + 1):
+        resta = passo
+        a = min(resta, app_ha - feito_app)
+        feito_app += a
+        resta -= a
+        b = min(resta, rl_ha - feito_rl)
+        feito_rl += b
+        linhas.append({"etapa": i, "ate_ano": i * anos_por_etapa, "app_ha": a, "rl_ha": b,
+                       "acumulado_ha": feito_app + feito_rl})
+    return linhas
+
+
+def _mapa_png(nat, app, sug, dentro, depois, transform, imovel, rios) -> bytes:
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.colors import ListedColormap
+    from matplotlib.patches import Patch
+
+    img = np.zeros(dentro.shape, np.uint8)
+    img[dentro & (depois > 0)] = 1
+    img[nat] = 2
+    img[sug] = 3
+    img[app] = 4
+    t = transform
+    h, w = dentro.shape
+    ext = (t.c, t.c + t.a * w, t.f + t.e * h, t.f)
+    fig, ax = plt.subplots(figsize=(6.5, 6.0), dpi=150)
+    ax.imshow(img, cmap=ListedColormap(["#ffffff", "#e0e0e0", "#2e7d32", "#ffb74d", "#c62828"]),
+              vmin=0, vmax=4, interpolation="nearest", extent=ext)
+    if rios is not None and not rios.empty:
+        rios.to_crs(4326).plot(ax=ax, color="#1565c0", linewidth=0.8)
+    imovel.to_crs(4326).boundary.plot(ax=ax, color="black", linewidth=0.8)
+    ax.set_xlim(ext[0], ext[1])
+    ax.set_ylim(ext[2], ext[3])
+    ax.set_axis_off()
+    ax.legend(handles=[Patch(color="#2e7d32", label="Vegetação nativa hoje"),
+                       Patch(color="#c62828", label="APP a recompor"),
+                       Patch(color="#ffb74d", label="Sugestão para a Reserva Legal"),
+                       Patch(color="#e0e0e0", label="Uso atual")],
+              loc="upper center", bbox_to_anchor=(0.5, -0.01), ncol=2, fontsize=8, frameon=False)
+    buf = io.BytesIO()
+    fig.savefig(buf, format="png", bbox_inches="tight")
+    plt.close(fig)
+    return buf.getvalue()
+
+
+def gerar(r, d, extras, caminho: str):
+    from docx import Document
+    from docx.shared import Cm, Pt
+
+    p = r.prada
+    nat, app, sug, t = extras["prada"]
+    _, depois, dentro, _ = extras["uso"]
+    doc = Document()
+    estilo = doc.styles["Normal"]
+    estilo.font.name = "Calibri"
+    estilo.font.size = Pt(10.5)
+
+    doc.add_heading("Projeto de Recomposição de Áreas Degradadas e Alteradas (PRADA)", level=1)
+    doc.add_paragraph().add_run("RASCUNHO gerado automaticamente pela GeoAgro a partir de bases públicas. "
+                                "Deve ser conferido em campo, completado e assinado pelo responsável técnico.").italic = True
+
+    doc.add_heading("1. Identificação do imóvel", level=2)
+    tab = doc.add_table(rows=0, cols=2)
+    tab.style = "Light Grid Accent 1"
+    for k, v in [("Código do CAR", r.cod_imovel), ("Município/UF", f"{r.municipio}/{r.uf}"),
+                 ("Área do imóvel (calculada)", f"{_br(r.area_calculada_ha, 2)} ha"),
+                 ("Área declarada no CAR", f"{_br(r.area_declarada_ha, 2)} ha"),
+                 ("Módulos fiscais", _br(r.modulos_fiscais)), ("Situação do CAR", r.situacao_car),
+                 ("Proprietário / possuidor", "[preencher]"), ("Matrícula / CCIR", "[preencher]")]:
+        c = tab.add_row().cells
+        c[0].text, c[1].text = k, str(v)
+
+    doc.add_heading("2. Diagnóstico", level=2)
+    u = r.uso_solo or {}
+    conv = u.get("conversao", {})
+    doc.add_paragraph(
+        f"Vegetação nativa em {u.get('ano_antes', 2008)}: {_br(p['nativa_2008_ha'])} ha. "
+        f"Vegetação nativa em {u.get('ano_depois', 'hoje')}: {_br(p['nativa_hoje_ha'])} ha "
+        f"(MapBiomas). Nativa de 2008 que virou uso: {_br(conv.get('perdida_ha', 0))} ha.")
+    alertas = [c for c in r.checagens if c.get("encontrados")]
+    if alertas:
+        doc.add_paragraph("Alertas das bases públicas (ver ficha do imóvel):")
+        for c in alertas:
+            doc.add_paragraph(f"{c['nome']}: {c['situacao']}", style="List Bullet")
+
+    doc.add_heading("3. Áreas a recompor", level=2)
+    tab = doc.add_table(rows=1, cols=2)
+    tab.style = "Light Grid Accent 1"
+    tab.rows[0].cells[0].text, tab.rows[0].cells[1].text = "Item", "Área"
+    for k, v in [
+        (f"Faixa de APP de rio em área consolidada ({_br(p['modulos'])} MF)", f"{p['faixa_app_m']:.0f} m"),
+        ("Nascentes estimadas no imóvel", str(p.get("nascentes", 0))),
+        ("APP total dentro do imóvel", f"{_br(p['app_ha'])} ha"),
+        ("Vegetação nativa dentro da APP", f"{_br(p['nativa_app_ha'])} ha"),
+        ("APP a recompor (área consolidada)", f"{_br(p['app_recompor_consolidada_ha'])} ha"),
+        ("APP a recompor (mata tirada depois de 22/07/2008)", f"{_br(p['app_recompor_pos2008_ha'])} ha"),
+        ("Total de APP a recompor", f"{_br(p['app_recompor_ha'])} ha"),
+        ("Reserva Legal exigida" + (" (até 4 MF: nativa de 2008)" if p["modulos"] <= 4 else " (20%)"),
+         f"{_br(p['rl_meta_ha'])} ha"),
+        ("Déficit de Reserva Legal (APP recomposta já computada)", f"{_br(p['rl_deficit_ha'])} ha"),
+    ]:
+        c = tab.add_row().cells
+        c[0].text, c[1].text = k, v
+    if p.get("agua_ha", 0) >= 1:
+        doc.add_paragraph(f"Há {_br(p['agua_ha'])} ha de água no imóvel. Conferir se é lagoa natural "
+                          "(APP de 5 a 30 m, art. 14 §7º da Lei SP 15.684/2015) ou reservatório (APP da licença).")
+
+    doc.add_heading("4. Localização proposta", level=2)
+    doc.add_picture(io.BytesIO(_mapa_png(nat, app, sug, dentro, depois, t, d["imovel"], d["rios"])), width=Cm(15))
+    doc.add_paragraph("A área sugerida para a Reserva Legal fica junto à vegetação e à APP existentes, para "
+                      "formar corredores. Ela pode ser trocada por compensação fora do imóvel (art. 66 da Lei "
+                      "12.651/2012), quando couber.")
+
+    doc.add_heading("5. Método de recomposição", level=2)
+    doc.add_paragraph("[Escolher e justificar: condução da regeneração natural, plantio de nativas em área "
+                      "total, enriquecimento ou plantio intercalado com exóticas (até 50% da área, art. 29 "
+                      "da Lei SP 15.684/2015). Indicar espécies, espaçamento, cercamento e manutenção.]")
+
+    doc.add_heading("6. Cronograma", level=2)
+    doc.add_paragraph("Recomposição em até 20 anos, com no mínimo 1/10 da área a cada 2 anos, começando pela "
+                      "APP (art. 28, parágrafo único, Lei SP 15.684/2015).")
+    linhas = cronograma(p["app_recompor_ha"], p["rl_deficit_ha"])
+    if linhas:
+        tab = doc.add_table(rows=1, cols=5)
+        tab.style = "Light Grid Accent 1"
+        for i, h in enumerate(["Etapa", "Até o ano", "APP (ha)", "Reserva Legal (ha)", "Acumulado (ha)"]):
+            tab.rows[0].cells[i].text = h
+        for ln in linhas:
+            c = tab.add_row().cells
+            c[0].text, c[1].text = str(ln["etapa"]), f"{ln['ate_ano']}º"
+            c[2].text, c[3].text, c[4].text = _br(ln["app_ha"]), _br(ln["rl_ha"]), _br(ln["acumulado_ha"])
+    else:
+        doc.add_paragraph("Não foi estimada área a recompor.")
+
+    doc.add_heading("7. Limitações deste rascunho", level=2)
+    for t_ in ["Rios da base do Ibama (escala regional: córregos pequenos podem faltar), considerados com até "
+               "10 m de largura; nascentes estimadas pelas pontas dos trechos de rio. Conferir em campo.",
+               "Uso do solo do MapBiomas, pixel de 30 m: faixas estreitas têm erro maior.",
+               "Não considera veredas, topos de morro nem a dispensa de Reserva Legal por supressão "
+               "feita conforme a lei da época (art. 27 da Lei SP 15.684/2015).",
+               "Não substitui vistoria, levantamento topográfico nem a análise do órgão ambiental."]:
+        doc.add_paragraph(t_, style="List Bullet")
+
+    doc.add_heading("8. Responsável técnico", level=2)
+    for k in ["Nome:", "Formação / registro no conselho (CREA ou CRBio):", "ART nº:", "Data e assinatura:"]:
+        doc.add_paragraph(k + " ______________________________")
+    doc.add_paragraph().add_run(f"Fontes: CAR (SICAR), Ibama, INPE (PRODES), MapBiomas. Gerado em {r.gerado_em}.").italic = True
+    doc.save(caminho)
