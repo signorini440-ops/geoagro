@@ -28,6 +28,11 @@ MARGEM_GRAUS = 0.02  # ~2 km em volta: água que vem de fora do imóvel
 _VIZ = [(-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)]
 
 
+
+def _xy(t, col, lin):
+    """Coluna/linha da grade -> coordenada (funciona em qualquer versão do affine)."""
+    return (t.a * col + t.b * lin + t.c, t.d * col + t.e * lin + t.f)
+
 def preencher(z: np.ndarray) -> np.ndarray:
     """Priority-flood com pequena inclinação (Barnes et al. 2014): tira buracos falsos
     e garante descida até a borda. Células com nan contam como borda (saída)."""
@@ -125,8 +130,8 @@ def linhas(rio: np.ndarray, d: np.ndarray, transform):
         di, dj = _VIZ[d[i, j]]
         a, b = i + di, j + dj
         if 0 <= a < nl and 0 <= b < nc and rio[a, b]:
-            p = transform * (j + 0.5, i + 0.5)
-            q = transform * (b + 0.5, a + 0.5)
+            p = _xy(transform, j + 0.5, i + 0.5)
+            q = _xy(transform, b + 0.5, a + 0.5)
             out.append(LineString([p, q]))
     return out
 
@@ -182,7 +187,7 @@ def corregos_imovel(imovel, limite_ha: float = LIMITE_HA, dem=None):
     geom = im.union_all()
     perto = box(*geom.buffer(0.005).bounds)
     ls = [l for l in linhas(rio, d, t) if l.intersects(perto)]
-    pts = [Point(t * (j + 0.5, i + 0.5)) for i, j in nasc]
+    pts = [Point(_xy(t, j + 0.5, i + 0.5)) for i, j in nasc]
     pts = [p for p in pts if geom.contains(p)]
     return {"linhas": gpd.GeoDataFrame(geometry=ls, crs=4326),
             "nascentes": gpd.GeoDataFrame(geometry=pts, crs=4326),

@@ -25,7 +25,7 @@ REGIAO = (-53.2, -23.0, -50.3, -21.0)
 
 def _gravar(g: gpd.GeoDataFrame, arq: str, camada: str):
     os.makedirs(os.path.dirname(arq) or ".", exist_ok=True)
-    tmp = arq + ".novo"
+    tmp = arq[:-5] + ".novo.gpkg" if arq.endswith(".gpkg") else arq + ".novo"
     if os.path.exists(tmp):
         os.remove(tmp)
     pyogrio.write_dataframe(g, tmp, layer=camada, driver="GPKG", metadata={
