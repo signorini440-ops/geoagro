@@ -222,6 +222,10 @@ def _lote_html(cods: list[str], ruins: list[str]) -> tuple[str, bool]:
     botao = ("" if falta else
              f'<a class="botao" href="/lote/baixar?cars={quote(",".join(cods))}">Baixar tudo (arquivo .zip)</a>')
     rodape = ("<small>Esta página se atualiza sozinha.</small>" if falta else "")
+    if not falta:
+        botao += ('<form method="post" action="/carteira/incluir_lote" style="display:inline">'
+                  f'<input type="hidden" name="cars" value="{html.escape(",".join(cods))}">'
+                  '<button type="submit" style="background:#555">Pôr todos na carteira</button></form>')
     return (f'<p><a href="/">← Ficha de um imóvel</a></p><h2>Vários imóveis ({len(cods)})</h2>{aviso}'
             f"<table>{''.join(linhas)}</table>{botao}<p>{rodape}</p>"
             f'<details><summary>Outra lista</summary>{_lote_form(cab)}</details>'), falta
@@ -310,7 +314,15 @@ def criar_servidor(porta: int, pasta: str, gerar=None, host: str = "127.0.0.1", 
             q = parse_qs(self.rfile.read(n).decode("utf-8", "replace"))
             car = (q.get("car") or [""])[0]
             msg = ""
-            if u.path == "/carteira/incluir":
+            if u.path == "/carteira/incluir_lote":
+                cods, _ = ler_lote((q.get("cars") or [""])[0])
+                with _trava:
+                    c = monitor.ler()
+                    n = sum(monitor.incluir(c, cod) for cod in cods[:MAX_LOTE])
+                    monitor.gravar(c)
+                msg = f'<p class="ok">{n} imóvel(is) incluído(s) na carteira.</p>' + (
+                    f"<p>{len(cods) - n} já estava(m) lá.</p>" if len(cods) > n else "")
+            elif u.path == "/carteira/incluir":
                 cod = normalizar(car)
                 if not cod:
                     msg = '<p class="erro">Código do CAR inválido.</p>'
