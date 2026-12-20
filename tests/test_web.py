@@ -173,3 +173,19 @@ def test_varios_imoveis_e_zip(tmp_path):
         assert st == 400
     finally:
         srv.shutdown()
+
+
+def test_lote_vai_para_carteira(tmp_path, monkeypatch):
+    monkeypatch.setenv("GEOAGRO_CARTEIRA", str(tmp_path / "carteira.json"))
+    srv = web.criar_servidor(0, str(tmp_path), gerar=_falso_gerar)
+    base = f"http://127.0.0.1:{srv.server_address[1]}"
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        st, corpo = _post(base + "/carteira/incluir_lote", {"cars": "SP-3541406-CART0001,SP-3541406-CART0002,xx"})
+        assert st == 200 and "2 imóvel(is) incluído(s)" in corpo.decode()
+        st, corpo = _post(base + "/carteira/incluir_lote", {"cars": "SP-3541406-CART0001"})
+        assert "0 imóvel(is)" in corpo.decode() and "já estava" in corpo.decode()
+        from geoagro import monitor
+        assert [i["car"] for i in monitor.ler()["imoveis"]] == ["SP-3541406-CART0001", "SP-3541406-CART0002"]
+    finally:
+        srv.shutdown()
