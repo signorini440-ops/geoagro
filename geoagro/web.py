@@ -17,7 +17,7 @@ import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from . import config, ficha, monitor
+from . import config, ficha, mapa, monitor
 
 CODIGO = re.compile(r"^[A-Z]{2}-\d{7}-[0-9A-Z]{4,40}$")
 MAX_SIMULTANEAS = 2
@@ -162,7 +162,8 @@ def _pagina(corpo: str, atualizar: bool = False) -> bytes:
 
 
 def _form(valor: str = "", msg: str = "") -> str:
-    return (f'<form method="get" action="/ficha"><label>Código do CAR</label><br>'
+    return ('<p><a class="botao" href="/mapa">🗺️ Não sabe o código? Ache a propriedade no mapa</a></p>'
+            f'<form method="get" action="/ficha"><label>Código do CAR</label><br>'
             f'<input type="text" name="car" value="{html.escape(valor)}" '
             f'placeholder="SP-3541406-89F96C1155B2471A9A1EF8AD591E9B8A" autofocus>'
             f'<button type="submit">Gerar ficha</button></form>{msg}'
@@ -171,6 +172,21 @@ def _form(valor: str = "", msg: str = "") -> str:
             '<p><a href="/carteira">Carteira de imóveis (aviso de desmate ou embargo novo) →</a><br>'
             '<a href="/lote">Vários imóveis de uma vez →</a><br>'
             '<a href="/escritorio">Dados do escritório (vão no rascunho do PRADA) →</a></p>')
+
+
+ESTATICO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "estatico")
+TIPOS = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".png": "image/png",
+         ".html": "text/html; charset=utf-8"}
+
+
+def _caixa(texto: str):
+    try:
+        b = [float(x) for x in texto.split(",")]
+    except ValueError:
+        return None
+    if len(b) != 4 or not (-75 < b[0] < b[2] < -30 and -35 < b[1] < b[3] < 6) or (b[2] - b[0]) * (b[3] - b[1]) > 0.05:
+        return None
+    return b
 
 
 MAX_LOTE = 30
@@ -304,6 +320,25 @@ def criar_servidor(porta: int, pasta: str, gerar=None, host: str = "127.0.0.1", 
             self.end_headers()
             self.wfile.write(corpo)
 
+        def _mapa_json(self, rota, q):
+            def js(obj, status=200):
+                return self._enviar(json.dumps(obj, ensure_ascii=False).encode(), "application/json", status=status)
+            sem = {"erro": "A cópia dos CARs da região não está neste computador. Rode: python -m geoagro.copias --so car"}
+            try:
+                if rota == "/mapa/municipios":
+                    return js(mapa.municipios())
+                if rota == "/mapa/ponto":
+                    lon, lat = float((q.get("lon") or [""])[0]), float((q.get("lat") or [""])[0])
+                    r = mapa.no_ponto(lon, lat)
+                    return js(sem, 503) if r is None else js({"imoveis": r})
+                b = _caixa((q.get("bbox") or [""])[0])
+                if b is None:
+                    return js({"type": "FeatureCollection", "features": [], "muitos": True})
+                r = mapa.na_caixa(b)
+                return js(sem, 503) if r is None else js(r)
+            except ValueError:
+                return js({"erro": "Ponto inválido."}, 400)
+
         def do_POST(self):  # noqa: N802
             u = urlparse(self.path)
             origem = self.headers.get("Origin") or self.headers.get("Referer") or ""
@@ -361,6 +396,19 @@ def criar_servidor(porta: int, pasta: str, gerar=None, host: str = "127.0.0.1", 
             if u.path == "/carteira":
                 corpo, atualizar = _carteira_html()
                 return self._enviar(_pagina(corpo, atualizar))
+            if u.path == "/mapa":
+                with open(os.path.join(ESTATICO, "mapa.html"), "rb") as f:
+                    return self._enviar(f.read())
+            if u.path.startswith("/estatico/"):
+                nome = u.path[len("/estatico/"):]
+                if re.fullmatch(r"(images/)?[a-z0-9-]+\.(js|css|png)", nome):
+                    arq = os.path.join(ESTATICO, nome)
+                    if os.path.exists(arq):
+                        with open(arq, "rb") as f:
+                            return self._enviar(f.read(), TIPOS[os.path.splitext(nome)[1]],
+                                                extra={"Cache-Control": "max-age=86400"})
+            if u.path in ("/mapa/ponto", "/mapa/limites", "/mapa/municipios"):
+                return self._mapa_json(u.path, q)
             if u.path == "/lote":
                 texto = (q.get("cars") or [""])[0]
                 if not texto.strip():
