@@ -189,3 +189,37 @@ def test_lote_vai_para_carteira(tmp_path, monkeypatch):
         assert [i["car"] for i in monitor.ler()["imoveis"]] == ["SP-3541406-CART0001", "SP-3541406-CART0002"]
     finally:
         srv.shutdown()
+
+
+def test_mapa_acha_o_car_no_ponto(tmp_path, monkeypatch):
+    import json
+    import geopandas as gpd
+    from shapely.geometry import box
+    from geoagro import mapa
+    g = gpd.GeoDataFrame({"cod_imovel": ["SP-3541406-MAPA0001", "SP-3541406-MAPA0002"], "municipio": ["Presidente Prudente"] * 2,
+                          "area": [1.0, 2.0], "condicao": ["x"] * 2, "status_imovel": ["AT"] * 2},
+                         geometry=[box(-51.40, -22.13, -51.39, -22.12), box(-51.41, -22.14, -51.38, -22.11)], crs=4326)
+    (tmp_path / "cache_car").mkdir()
+    g.to_file(tmp_path / "cache_car" / "car_oeste_sp.gpkg", driver="GPKG")
+    monkeypatch.setenv("GEOAGRO_CACHE_CAR", str(tmp_path / "cache_car"))
+    monkeypatch.setattr(mapa, "_municipios", None)
+    srv = web.criar_servidor(0, str(tmp_path), gerar=_falso_gerar)
+    base = f"http://127.0.0.1:{srv.server_address[1]}"
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        st, corpo = _get(base + "/mapa")
+        assert st == 200 and b"leaflet.js" in corpo
+        st, corpo = _get(base + "/estatico/leaflet.js")
+        assert st == 200 and len(corpo) > 100_000
+        assert _get(base + "/estatico/../web.py")[0] == 404
+        st, corpo = _get(base + "/mapa/ponto?lon=-51.395&lat=-22.125")
+        r = json.loads(corpo)
+        assert [i["car"] for i in r["imoveis"]] == ["SP-3541406-MAPA0001", "SP-3541406-MAPA0002"]  # menor primeiro
+        assert json.loads(_get(base + "/mapa/ponto?lon=-50&lat=-20")[1])["imoveis"] == []
+        st, corpo = _get(base + "/mapa/limites?bbox=-51.42,-22.15,-51.37,-22.10")
+        assert len(json.loads(corpo)["features"]) == 2
+        assert json.loads(_get(base + "/mapa/limites?bbox=-55,-25,-50,-20")[1])["muitos"] is True
+        assert json.loads(_get(base + "/mapa/municipios")[1]) == []  # menos de 5 imóveis: fora do menu
+        assert _get(base + "/mapa/ponto?lon=abc&lat=1")[0] == 400
+    finally:
+        srv.shutdown()
