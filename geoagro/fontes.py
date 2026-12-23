@@ -97,12 +97,14 @@ def car_por_codigo(cod_imovel: str) -> gpd.GeoDataFrame:
     import os
     cache = os.path.join(os.environ.get("GEOAGRO_CACHE_CAR", "/mnt/project-files/geoagro/cache_car"),
                          f"{re.sub(r'[^A-Z0-9-]', '', cod)}.geojson")
+    # com cópia guardada à mão, não vale esperar muito pelo servidor quando ele está fora
+    tem_copia = os.path.exists(cache) or os.path.exists(_copia_car())
     try:
         r = _get(CAR_WFS, {
             "service": "WFS", "version": "2.0.0", "request": "GetFeature",
             "typeNames": f"sicar:sicar_imoveis_{uf}", "outputFormat": "application/json",
             "CQL_FILTER": f"cod_imovel='{cod}'",
-        })
+        }, **({"timeout": 40, "tentativas": 2} if tem_copia else {}))
     except FonteIndisponivel as e:
         if os.path.exists(cache):
             gdf = gpd.read_file(cache)
@@ -195,6 +197,20 @@ def _copia_prodes() -> str:
     return os.environ.get("GEOAGRO_PRODES_LOCAL", os.path.join(pasta, "cache_prodes", "prodes_oeste_sp.gpkg"))
 
 
+def _copia_prodes_cobre(bbox) -> bool:
+    import os
+    from shapely.geometry import box
+    arq = _copia_prodes()
+    if not os.path.exists(arq):
+        return False
+    try:
+        import pyogrio
+        cobre = (pyogrio.read_info(arq).get("layer_metadata") or {}).get("cobertura")
+        return bool(cobre) and box(*map(float, cobre.split(","))).contains(box(*bbox))
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def prodes_local(bbox) -> gpd.GeoDataFrame | None:
     """PRODES da cópia guardada da região (Oeste Paulista). None se a caixa sai da cópia."""
     import os
@@ -219,8 +235,9 @@ def prodes(bbox, biomas=("Mata Atlântica", "Cerrado")) -> gpd.GeoDataFrame:
     """Polígonos de desmatamento anual do PRODES (INPE) na caixa do imóvel.
 
     Se o INPE não responde, usa a cópia guardada da região (atributo attrs["da_copia"])."""
+    rapido = _copia_prodes_cobre(bbox)  # com a cópia guardada, não vale esperar o INPE travado
     try:
-        return _prodes_online(bbox, biomas)
+        return _prodes_online(bbox, biomas, rapido)
     except FonteIndisponivel:
         g = prodes_local(bbox)
         if g is None:
@@ -229,7 +246,7 @@ def prodes(bbox, biomas=("Mata Atlântica", "Cerrado")) -> gpd.GeoDataFrame:
         return g
 
 
-def _prodes_online(bbox, biomas) -> gpd.GeoDataFrame:
+def _prodes_online(bbox, biomas, rapido=False) -> gpd.GeoDataFrame:
     minx, miny, maxx, maxy = bbox
     partes = []
     for bioma in biomas:
@@ -238,7 +255,7 @@ def _prodes_online(bbox, biomas) -> gpd.GeoDataFrame:
             "service": "WFS", "version": "2.0.0", "request": "GetFeature",
             "typeNames": f"{ws}:{camada}", "outputFormat": "application/json",
             "bbox": f"{miny},{minx},{maxy},{maxx},urn:ogc:def:crs:EPSG::4326",
-        }, timeout=45, tentativas=2)  # INPE às vezes trava: melhor marcar "não consultado" que esperar 12 min
+        }, timeout=25 if rapido else 45, tentativas=1 if rapido else 2)  # INPE às vezes trava: melhor marcar "não consultado" que esperar 12 min
         g = _gdf(r.json())
         if not g.empty:
             g["bioma"] = bioma
