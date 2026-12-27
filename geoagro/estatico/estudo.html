@@ -1,0 +1,68 @@
+<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GeoAgro – Estudo: é mata?</title>
+<link rel="stylesheet" href="/estatico/leaflet.css">
+<style>
+html,body{margin:0;height:100%;font-family:system-ui,sans-serif;color:#222}
+#topo{padding:8px 12px;background:#f5f5f5;border-bottom:1px solid #ddd;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+#topo a{color:#2e7d32}
+#mapa{position:absolute;top:0;bottom:0;left:0;right:0}
+#caixa{position:relative;height:calc(100% - 128px)}
+#botoes{height:72px;display:flex;gap:10px;justify-content:center;align-items:center;background:#fafafa;border-top:1px solid #ddd}
+button{border:0;border-radius:8px;padding:12px 18px;font-size:1.05em;cursor:pointer;color:#fff}
+.mata{background:#2e7d32}.nao{background:#8d6e63}.incerto{background:#757575}.desfazer{background:#fff;color:#555;border:1px solid #aaa}
+#barra{height:6px;background:#2e7d32;width:0}
+.dica{color:#666;font-size:.9em}
+#aviso{position:absolute;z-index:1000;left:56px;top:10px;background:#fff;border-radius:8px;padding:8px 12px;box-shadow:0 2px 8px rgba(0,0,0,.3);max-width:360px}
+</style></head><body>
+<div id="topo"><b>Estudo: é mata?</b><a href="/">← GeoAgro</a><a href="/estudo/resultado">Ver resultado</a>
+<span id="prog"></span><span class="dica">Teclas: 1 mata · 2 não é mata · 3 não dá para saber · Z desfazer</span></div>
+<div id="barra"></div>
+<div id="caixa"><div id="mapa"></div><div id="aviso">Olhe o <b>quadrado amarelo</b> (30 x 30 m).
+Ele está em cima de mata nativa? Conte também mata em recuperação, cerrado e mata de brejo.
+Eucalipto, pomar, cana e pasto com árvores soltas <b>não</b> são mata.</div></div>
+<div id="botoes">
+ <button class="mata" data-r="mata">1 · É mata</button>
+ <button class="nao" data-r="nao_mata">2 · Não é mata</button>
+ <button class="incerto" data-r="incerto">3 · Não dá para saber</button>
+ <button class="desfazer" id="desfazer">Z · Desfazer</button>
+</div>
+<script src="/estatico/leaflet.js"></script>
+<script>
+const mapa = L.map('mapa', {zoomControl: true}).setView([-22, -51.5], 17);
+L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+  {maxZoom: 19, maxNativeZoom: 18, attribution: 'Imagem: Esri, Maxar, Earthstar Geographics'}).addTo(mapa);
+const PX = 0.00026949458523585647;   // pixel do MapBiomas (graus)
+let atual = null, quadro = null, ocupado = false;
+
+async function carregar(){
+  const r = await fetch('/estudo/proximo'); const d = await r.json();
+  document.getElementById('prog').textContent = `${d.feitos} de ${d.total} pontos`;
+  document.getElementById('barra').style.width = (100 * d.feitos / Math.max(d.total, 1)) + '%';
+  if (quadro) quadro.remove();
+  atual = d.ponto;
+  if (!atual) { document.getElementById('aviso').innerHTML = d.total ?
+      '<b>Pronto! Todos os pontos foram classificados.</b> <a href="/estudo/resultado">Ver resultado</a>' :
+      '<b>Ainda não há pontos sorteados.</b>'; return; }
+  const h = PX / 2;
+  quadro = L.rectangle([[atual.lat - h, atual.lon - h], [atual.lat + h, atual.lon + h]],
+                       {color: '#ffeb3b', weight: 2, fill: false}).addTo(mapa);
+  mapa.setView([atual.lat, atual.lon], 18, {animate: false});
+}
+async function responder(rotulo){
+  if (!atual || ocupado) return; ocupado = true;
+  await fetch('/estudo/rotular', {method: 'POST', headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+               body: `id=${atual.id}&rotulo=${rotulo}`});
+  ocupado = false; carregar();
+}
+async function desfazer(){
+  await fetch('/estudo/desfazer', {method: 'POST'}); carregar();
+}
+document.querySelectorAll('[data-r]').forEach(b => b.onclick = () => responder(b.dataset.r));
+document.getElementById('desfazer').onclick = desfazer;
+document.onkeydown = e => {
+  const m = {'1': 'mata', '2': 'nao_mata', '3': 'incerto'}[e.key];
+  if (m) responder(m); else if (e.key === 'z' || e.key === 'Z') desfazer();
+};
+carregar();
+</script></body></html>
