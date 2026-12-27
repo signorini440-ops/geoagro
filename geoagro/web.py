@@ -153,13 +153,15 @@ def _estudo_html(r: dict, prog: dict) -> str:
             '<a href="/estudo">Continuar classificando →</a></p>')
     if not r["pronto"]:
         return f'<p><a href="/">← GeoAgro</a></p><h2>Estudo: acerto do mapa de mata</h2>{topo}<p>Ainda sem respostas.</p>'
-    faltam = (f'<p class="erro">Ainda sem respostas em: {", ".join(r["faltam_estratos"])}. '
-              "O total fica incompleto até ter pontos em todos os grupos.</p>" if r["faltam_estratos"] else "")
-    resumo = (f"<div class=\"caixa\"><p><b>Mata que o MapBiomas mostra nos imóveis:</b> {ha(r['mapa_mata_ha'])} ha<br>"
+    poucos = [e["estrato"] for e in r["estratos"] if (e["pontos"] or 0) < 2]
+    faltam = (f'<p class="erro">Ainda com menos de 2 respostas em: {", ".join(poucos)}. '
+              "Os totais aparecem quando todos os grupos tiverem respostas.</p>" if poucos else "")
+    resumo = "" if poucos else (f"<div class=\"caixa\"><p><b>Mata que o MapBiomas mostra nos imóveis:</b> {ha(r['mapa_mata_ha'])} ha<br>"
               f"<b>Mata estimada pelos pontos:</b> {ha(r['mata_estimada_ha'])} ha "
               f"(margem de ± {ha(1.96 * r['erro_padrao_ha'])} ha)<br>"
               f"<b>Quando o mapa diz mata, é mata:</b> {_pct(r['acerto_usuario'])}<br>"
-              f"<b>Da mata que existe, o mapa mostra:</b> {_pct(r['acerto_produtor'])}</p></div>")
+              f"<b>Da mata que existe, o mapa mostra:</b> {_pct(r['acerto_produtor'])}<br>"
+              f"<b>Pontos vistos 2 vezes com a mesma resposta:</b> {r['repetidos_iguais']} de {r['repetidos']}</p></div>")
     return (f'<p><a href="/">← GeoAgro</a></p><h2>Estudo: acerto do mapa de mata</h2>{topo}{faltam}{resumo}'
             "<table><tr><td><b>Grupo (pelo MapBiomas)</b></td><td><b>Área</b></td><td><b>Pontos</b></td>"
             f"<td><b>Eram mata</b></td></tr>{linhas}</table>"
@@ -385,7 +387,8 @@ def criar_servidor(porta: int, pasta: str, gerar=None, host: str = "127.0.0.1", 
                         estudo.desfazer(con)
                     else:
                         try:
-                            estudo.rotular(con, int((q.get("id") or ["0"])[0]), (q.get("rotulo") or [""])[0])
+                            estudo.rotular(con, int((q.get("posicao") or ["-1"])[0]), (q.get("rotulo") or [""])[0],
+                                          (q.get("nota") or [""])[0])
                         except ValueError as e:
                             return self._enviar(json.dumps({"erro": str(e)}).encode(), "application/json", status=400)
                 finally:
@@ -456,7 +459,7 @@ def criar_servidor(porta: int, pasta: str, gerar=None, host: str = "127.0.0.1", 
                 con = estudo.conectar()
                 try:
                     p = estudo.proximo(con)
-                    d = estudo.progresso(con) | {"ponto": {"id": p["id"], "lon": p["lon"], "lat": p["lat"]} if p else None}
+                    d = estudo.progresso(con) | {"ponto": {"posicao": p["posicao"], "lon": p["lon"], "lat": p["lat"]} if p else None}
                 finally:
                     con.close()
                 return self._enviar(json.dumps(d).encode(), "application/json")

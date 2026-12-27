@@ -44,7 +44,9 @@ DESCRICAO = {
     "silvicultura": "Silvicultura (eucalipto, pinus), longe da mata",
     "outros": "Outros usos (água, cidade, solo exposto), longe da mata",
 }
-ROTULOS = ("mata", "nao_mata", "incerto")
+ROTULOS = ("mata", "plantacao", "nao_mata", "incerto")
+REPETIDOS = 20        # pontos mostrados 2 vezes, para medir se a classificação é consistente
+DISTANCIA_REPETICAO = 30
 
 ESQUEMA = """
 CREATE TABLE IF NOT EXISTS estratos (
@@ -61,24 +63,52 @@ CREATE TABLE IF NOT EXISTS pontos (
     classe_mb  INTEGER NOT NULL,         -- classe do MapBiomas 2025 no ponto
     classe_mb_2008 INTEGER,
     cod_imovel TEXT,
-    municipio  TEXT,
-    ordem      INTEGER NOT NULL          -- ordem de apresentação (sorteada, mistura os estratos)
+    municipio  TEXT
+);
+-- Ordem em que os pontos aparecem (sorteada, mistura os estratos). Alguns pontos aparecem
+-- de novo mais adiante (repeticao = 1), sem aviso, para medir a consistência de quem classifica.
+CREATE TABLE IF NOT EXISTS fila (
+    posicao   INTEGER PRIMARY KEY,
+    ponto_id  INTEGER NOT NULL REFERENCES pontos(id),
+    repeticao INTEGER NOT NULL DEFAULT 0 CHECK (repeticao IN (0, 1)),
+    UNIQUE (ponto_id, repeticao)
 );
 CREATE TABLE IF NOT EXISTS rotulos (
-    ponto_id INTEGER PRIMARY KEY REFERENCES pontos(id),
-    rotulo   TEXT NOT NULL CHECK (rotulo IN ('mata', 'nao_mata', 'incerto')),
-    quando   TEXT NOT NULL,
-    nota     TEXT
+    posicao INTEGER PRIMARY KEY REFERENCES fila(posicao),
+    rotulo  TEXT NOT NULL CHECK (rotulo IN ('mata', 'plantacao', 'nao_mata', 'incerto')),
+    quando  TEXT NOT NULL,
+    nota    TEXT
 );
 CREATE TABLE IF NOT EXISTS sorteio (chave TEXT PRIMARY KEY, valor TEXT);
 
--- MapBiomas x pessoa, ponto a ponto (só pontos com resposta certa: mata ou não mata)
+-- O que cada mapa diz em cada ponto (formato longo: fácil de comparar mapas com SQL)
+CREATE TABLE IF NOT EXISTS mapas (
+    ponto_id INTEGER NOT NULL REFERENCES pontos(id),
+    mapa     TEXT NOT NULL,              -- ex.: mapbiomas_2025, worldcover_2021
+    valor    REAL,                       -- classe ou medida original do mapa
+    mata     INTEGER NOT NULL CHECK (mata IN (0, 1)),
+    PRIMARY KEY (ponto_id, mapa)
+);
+
+-- Resposta da pessoa por ponto (1ª vez que viu), em 2 classes: plantação conta como "não é mata".
+-- Pontos "não dá para saber" ficam de fora.
 CREATE VIEW IF NOT EXISTS v_comparacao AS
 SELECT p.id, p.estrato, p.classe_mb,
        CASE WHEN p.estrato = 'nativa' THEN 'mata' ELSE 'nao_mata' END AS mapa,
-       r.rotulo AS pessoa
-FROM pontos p JOIN rotulos r ON r.ponto_id = p.id
+       CASE WHEN r.rotulo = 'mata' THEN 'mata' ELSE 'nao_mata' END AS pessoa,
+       r.rotulo AS resposta
+FROM pontos p
+JOIN fila f ON f.ponto_id = p.id AND f.repeticao = 0
+JOIN rotulos r ON r.posicao = f.posicao
 WHERE r.rotulo <> 'incerto';
+
+-- Pontos vistos 2 vezes: a resposta foi a mesma?
+CREATE VIEW IF NOT EXISTS v_consistencia AS
+SELECT f1.ponto_id, r1.rotulo AS primeira, r2.rotulo AS segunda, (r1.rotulo = r2.rotulo) AS igual
+FROM fila f1 JOIN rotulos r1 ON r1.posicao = f1.posicao
+JOIN fila f2 ON f2.ponto_id = f1.ponto_id AND f2.repeticao = 1
+JOIN rotulos r2 ON r2.posicao = f2.posicao
+WHERE f1.repeticao = 0;
 """
 
 # Proporção de "mata" segundo a pessoa em cada estrato, e a área de mata estimada.
@@ -163,12 +193,18 @@ def sortear(caminho: str | None = None, amostra: dict | None = None, semente: in
         log("Já existem pontos sorteados; nada feito.")
         return 0
     arqs = usosolo.arquivos_por_ano()
+    from rasterio.windows import Window
     with rasterio.open(arqs[2025][0]) as src:
+        # a janela é cortada no limite do arquivo: sem isso a leitura começa no pixel 0 e as
+        # coordenadas ficam deslocadas
         w = from_bounds(*bbox, transform=src.transform).round_offsets().round_lengths()
+        w = w.intersection(Window(0, 0, src.width, src.height))
         classe = src.read(1, window=w)
         tr = src.window_transform(w)
     with rasterio.open(arqs[2008][0]) as src:
-        c2008 = src.read(1, window=from_bounds(*bbox, transform=src.transform).round_offsets().round_lengths())
+        col, lin = ~src.transform * (tr.c, tr.f)  # mesmo canto da janela de 2025
+        w08 = Window(round(col), round(lin), classe.shape[1], classe.shape[0])
+        c2008 = src.read(1, window=w08, boundless=True, fill_value=0)
     log(f"MapBiomas lido: {classe.shape[1]} x {classe.shape[0]} pixels")
     dentro = _mascara_car(classe.shape, tr, bbox)
     log(f"Pixels dentro de imóveis do CAR: {int(dentro.sum()):,}")
@@ -188,16 +224,30 @@ def sortear(caminho: str | None = None, amostra: dict | None = None, semente: in
             lon, lat = tr * (c + 0.5, r + 0.5)
             linhas.append([float(lon), float(lat), nome, int(classe[r, c]), int(c2008[r, c])])
         log(f"  {nome}: {idx.size:,} pixels, {n} pontos")
-    ordem = rng.permutation(len(linhas))
     _imoveis(linhas)
-    for o, (lon, lat, nome, cl, cl08, cod, mun) in zip(ordem, linhas):
-        con.execute("INSERT INTO pontos (lon, lat, estrato, classe_mb, classe_mb_2008, cod_imovel, municipio, ordem)"
-                    " VALUES (?,?,?,?,?,?,?,?)", (lon, lat, nome, cl, cl08, cod, mun, int(o)))
+    ids = []
+    for lon, lat, nome, cl, cl08, cod, mun in linhas:
+        cur = con.execute("INSERT INTO pontos (lon, lat, estrato, classe_mb, classe_mb_2008, cod_imovel, municipio)"
+                          " VALUES (?,?,?,?,?,?,?)", (lon, lat, nome, cl, cl08, cod, mun))
+        ids.append(cur.lastrowid)
+    _montar_fila(con, ids, rng)
     con.executemany("INSERT OR REPLACE INTO sorteio VALUES (?,?)", [
         ("semente", str(semente)), ("data", dt.date.today().isoformat()), ("regiao", ",".join(map(str, bbox))),
         ("mapbiomas", os.path.basename(arqs[2025][0]))])
     con.commit()
     return len(linhas)
+
+
+def _montar_fila(con, ids, rng, repetidos=REPETIDOS, distancia=DISTANCIA_REPETICAO):
+    """Ordem sorteada; `repetidos` pontos voltam pelo menos `distancia` posições depois."""
+    fila = [(int(i), 0) for i in rng.permutation(ids)]
+    if len(fila) > distancia + 1:
+        candidatos = [k for k in range(len(fila) - distancia)]
+        for k in sorted(rng.choice(candidatos, size=min(repetidos, len(candidatos)), replace=False), reverse=True):
+            onde = int(rng.integers(k + distancia, len(fila) + 1))
+            fila.insert(onde, (fila[k][0], 1))
+    con.executemany("INSERT INTO fila (posicao, ponto_id, repeticao) VALUES (?,?,?)",
+                    [(n, pid, rep) for n, (pid, rep) in enumerate(fila)])
 
 
 def _imoveis(linhas):
@@ -214,35 +264,139 @@ def _imoveis(linhas):
         l += [j.cod_imovel.get(i), j.municipio.get(i)] if i in j.index else [None, None]
 
 
+# ------------------------------------------------------------------ outros mapas
+
+MAPAS = {
+    "mapbiomas_2025": "MapBiomas 2025, 30 m: formações naturais",
+    "worldcover_2021": "ESA WorldCover 2021, 10 m: cobertura de árvores (metade ou mais do quadrado)",
+    "hansen_2024": "Hansen/UMD Global Forest Change, 30 m: copa ≥ 30% em 2000 e sem perda até 2024",
+    "altura_meta": "Meta/WRI altura das árvores, 1 m: altura mediana ≥ 3 m no quadrado",
+}
+WORLDCOVER = "https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/ESA_WorldCover_10m_2021_v200_{t}_Map.tif"
+HANSEN = "https://storage.googleapis.com/earthenginepartners-hansen/GFC-2024-v1.12/Hansen_GFC-2024-v1.12_{c}_20S_060W.tif"
+META = "https://dataforgood-fb-data.s3.amazonaws.com/forests/v1/alsgedi_global_v6_float"
+MEIO_PX = 0.00026949458523585647 / 2   # meio pixel do MapBiomas, em graus
+
+
+def _tile_wc(lon, lat):
+    import math
+    la, lo = math.floor(lat / 3) * 3, math.floor(lon / 3) * 3
+    return f"{'S' if la < 0 else 'N'}{abs(la):02d}{'W' if lo < 0 else 'E'}{abs(lo):03d}"
+
+
+def _janela(src, lon, lat, crs_ponto="EPSG:4326"):
+    """Lê os pixels do mapa dentro do quadrado de 30 m do ponto."""
+    from rasterio.warp import transform_bounds
+    from rasterio.windows import from_bounds
+    b = (lon - MEIO_PX, lat - MEIO_PX, lon + MEIO_PX, lat + MEIO_PX)
+    if src.crs.to_string() != crs_ponto:
+        b = transform_bounds(crs_ponto, src.crs, *b)
+    w = from_bounds(*b, transform=src.transform).round_offsets().round_lengths()
+    return src.read(1, window=w, boundless=True, fill_value=0)
+
+
+def _ler_mapbiomas(pts):
+    return {p["id"]: (p["classe_mb"], int(p["classe_mb"] in usosolo.NATIVA)) for p in pts}
+
+
+def _ler_worldcover(pts):
+    import rasterio
+    out, abertos = {}, {}
+    for p in pts:
+        t = _tile_wc(p["lon"], p["lat"])
+        if t not in abertos:
+            abertos[t] = rasterio.open("/vsicurl/" + WORLDCOVER.format(t=t))
+        a = _janela(abertos[t], p["lon"], p["lat"])
+        frac = float((a == 10).mean()) if a.size else 0.0
+        out[p["id"]] = (frac, int(frac >= 0.5))
+    return out
+
+
+def _ler_hansen(pts):
+    import rasterio
+    with rasterio.open("/vsicurl/" + HANSEN.format(c="treecover2000")) as tc, \
+         rasterio.open("/vsicurl/" + HANSEN.format(c="lossyear")) as ly:
+        xy = [(p["lon"], p["lat"]) for p in pts]
+        cob = [int(v[0]) for v in tc.sample(xy)]
+        perda = [int(v[0]) for v in ly.sample(xy)]
+    return {p["id"]: (c, int(c >= 30 and pe == 0)) for p, c, pe in zip(pts, cob, perda)}
+
+
+def _ler_altura(pts):
+    import geopandas as gpd
+    import rasterio
+    tiles = gpd.read_file(f"{META}/tiles.geojson")
+    g = gpd.GeoDataFrame({"id": [p["id"] for p in pts]},
+                         geometry=gpd.points_from_xy([p["lon"] for p in pts], [p["lat"] for p in pts]), crs=4326)
+    j = gpd.sjoin(g, tiles.to_crs(4326), predicate="within").drop_duplicates("id").set_index("id")
+    out = {}
+    por = {p["id"]: p for p in pts}
+    for tile, grupo in j.groupby("tile"):
+        with rasterio.open(f"/vsicurl/{META}/chm/{tile}.tif") as src:
+            for i in grupo.index:
+                a = _janela(src, por[i]["lon"], por[i]["lat"])
+                h = float(np.median(a)) if a.size else 0.0
+                out[i] = (h, int(h >= 3))
+    return out
+
+
+LEITORES = {"mapbiomas_2025": _ler_mapbiomas, "worldcover_2021": _ler_worldcover,
+            "hansen_2024": _ler_hansen, "altura_meta": _ler_altura}
+
+
+def cruzar(con, mapas=None, log=print) -> dict:
+    """Lê o que cada mapa diz em cada ponto e grava na tabela `mapas`. Refaz só o que faltar."""
+    pts = [dict(r) for r in con.execute("SELECT id, lon, lat, classe_mb FROM pontos")]
+    feitos = {}
+    for nome in mapas or LEITORES:
+        tem = {r[0] for r in con.execute("SELECT ponto_id FROM mapas WHERE mapa = ?", (nome,))}
+        faltam = [p for p in pts if p["id"] not in tem]
+        if not faltam:
+            continue
+        try:
+            res = LEITORES[nome](faltam)
+        except Exception as e:  # noqa: BLE001 — um mapa fora do ar não impede os outros
+            log(f"{nome}: não lido ({str(e)[:100]})")
+            continue
+        con.executemany("INSERT OR REPLACE INTO mapas VALUES (?,?,?,?)",
+                        [(i, nome, float(v), int(m)) for i, (v, m) in res.items()])
+        con.commit()
+        feitos[nome] = len(res)
+        log(f"{nome}: {len(res)} pontos")
+    return feitos
+
+
 # ------------------------------------------------------------------ classificação
 
 def proximo(con) -> sqlite3.Row | None:
-    return con.execute("SELECT p.* FROM pontos p LEFT JOIN rotulos r ON r.ponto_id = p.id "
-                       "WHERE r.ponto_id IS NULL ORDER BY p.ordem LIMIT 1").fetchone()
+    """Próxima posição da fila ainda sem resposta (sem a classe do mapa: a pessoa não deve vê-la)."""
+    return con.execute("SELECT f.posicao, p.lon, p.lat FROM fila f JOIN pontos p ON p.id = f.ponto_id "
+                       "LEFT JOIN rotulos r ON r.posicao = f.posicao "
+                       "WHERE r.posicao IS NULL ORDER BY f.posicao LIMIT 1").fetchone()
 
 
-def rotular(con, ponto_id: int, rotulo: str, nota: str = "") -> None:
+def rotular(con, posicao: int, rotulo: str, nota: str = "") -> None:
     if rotulo not in ROTULOS:
         raise ValueError(f"Rótulo inválido: {rotulo}")
-    if not con.execute("SELECT 1 FROM pontos WHERE id = ?", (int(ponto_id),)).fetchone():
-        raise ValueError(f"Ponto inexistente: {ponto_id}")
+    if not con.execute("SELECT 1 FROM fila WHERE posicao = ?", (int(posicao),)).fetchone():
+        raise ValueError(f"Posição inexistente: {posicao}")
     con.execute("INSERT OR REPLACE INTO rotulos VALUES (?,?,?,?)",
-                (int(ponto_id), rotulo, dt.datetime.now().isoformat(timespec="seconds"), nota[:200]))
+                (int(posicao), rotulo, dt.datetime.now().isoformat(timespec="seconds"), (nota or "")[:200]))
     con.commit()
 
 
 def desfazer(con) -> int | None:
-    """Apaga a última resposta (para corrigir um clique errado). Devolve o id do ponto."""
-    r = con.execute("SELECT ponto_id FROM rotulos ORDER BY quando DESC, rowid DESC LIMIT 1").fetchone()
+    """Apaga a última resposta (para corrigir um clique errado). Devolve a posição."""
+    r = con.execute("SELECT posicao FROM rotulos ORDER BY quando DESC, posicao DESC LIMIT 1").fetchone()
     if r:
-        con.execute("DELETE FROM rotulos WHERE ponto_id = ?", (r[0],))
+        con.execute("DELETE FROM rotulos WHERE posicao = ?", (r[0],))
         con.commit()
         return r[0]
     return None
 
 
 def progresso(con) -> dict:
-    tot = con.execute("SELECT COUNT(*) FROM pontos").fetchone()[0]
+    tot = con.execute("SELECT COUNT(*) FROM fila").fetchone()[0]
     feitos = con.execute("SELECT COUNT(*) FROM rotulos").fetchone()[0]
     return {"total": tot, "feitos": feitos}
 
@@ -270,7 +424,9 @@ def resultado(con) -> dict:
     mapa_mata = next((l["area_ha"] for l in linhas if l["estrato"] == "nativa"), 0.0)
     usuario = nat["prop_mata"] if nat else None
     produtor = (mapa_mata * usuario / mata_est) if (nat and mata_est) else None
-    return {"estratos": linhas, "pronto": True, "area_total_ha": area_tot, "mapa_mata_ha": mapa_mata,
+    rep = con.execute("SELECT COUNT(*), SUM(igual) FROM v_consistencia").fetchone()
+    return {"estratos": linhas, "pronto": True,
+            "repetidos": rep[0], "repetidos_iguais": rep[1] or 0, "area_total_ha": area_tot, "mapa_mata_ha": mapa_mata,
             "mata_estimada_ha": mata_est, "erro_padrao_ha": var ** 0.5, "acerto_usuario": usuario,
             "acerto_produtor": produtor,
             "faltam_estratos": [l["estrato"] for l in linhas if not l["pontos"]]}
