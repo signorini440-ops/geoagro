@@ -17,7 +17,7 @@ import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from . import config, ficha, mapa, monitor
+from . import config, estudo, ficha, mapa, monitor
 
 CODIGO = re.compile(r"^[A-Z]{2}-\d{7}-[0-9A-Z]{4,40}$")
 MAX_SIMULTANEAS = 2
@@ -139,6 +139,34 @@ def _carteira_html(msg: str = "") -> tuple[str, bool]:
             rodando)
 
 
+def _pct(v):
+    return "–" if v is None else f"{100 * v:.0f}%"
+
+
+def _estudo_html(r: dict, prog: dict) -> str:
+    """Resultado do estudo de acerto da mata (contas em estudo.resultado, com SQL)."""
+    ha = lambda v: f"{v:,.0f}".replace(",", ".")  # noqa: E731
+    linhas = "".join(
+        f"<tr><td>{html.escape(e['descricao'])}</td><td>{ha(e['area_ha'])} ha</td><td>{e['pontos']}</td>"
+        f"<td>{_pct(e['prop_mata'])}</td></tr>" for e in r["estratos"])
+    topo = (f"<p>{prog['feitos']} de {prog['total']} pontos classificados. "
+            '<a href="/estudo">Continuar classificando →</a></p>')
+    if not r["pronto"]:
+        return f'<p><a href="/">← GeoAgro</a></p><h2>Estudo: acerto do mapa de mata</h2>{topo}<p>Ainda sem respostas.</p>'
+    faltam = (f'<p class="erro">Ainda sem respostas em: {", ".join(r["faltam_estratos"])}. '
+              "O total fica incompleto até ter pontos em todos os grupos.</p>" if r["faltam_estratos"] else "")
+    resumo = (f"<div class=\"caixa\"><p><b>Mata que o MapBiomas mostra nos imóveis:</b> {ha(r['mapa_mata_ha'])} ha<br>"
+              f"<b>Mata estimada pelos pontos:</b> {ha(r['mata_estimada_ha'])} ha "
+              f"(margem de ± {ha(1.96 * r['erro_padrao_ha'])} ha)<br>"
+              f"<b>Quando o mapa diz mata, é mata:</b> {_pct(r['acerto_usuario'])}<br>"
+              f"<b>Da mata que existe, o mapa mostra:</b> {_pct(r['acerto_produtor'])}</p></div>")
+    return (f'<p><a href="/">← GeoAgro</a></p><h2>Estudo: acerto do mapa de mata</h2>{topo}{faltam}{resumo}'
+            "<table><tr><td><b>Grupo (pelo MapBiomas)</b></td><td><b>Área</b></td><td><b>Pontos</b></td>"
+            f"<td><b>Eram mata</b></td></tr>{linhas}</table>"
+            "<p><small>Pontos sorteados ao acaso dentro de cada grupo e pesados pela área do grupo. "
+            "Respostas \"não dá para saber\" ficam fora da conta.</small></p>")
+
+
 def _escritorio_html(msg: str = "") -> str:
     c = config.ler()
     campos = "".join(f'<label>{html.escape(rot)}</label><input type="text" name="{k}" value="{html.escape(c[k])}">'
@@ -171,6 +199,7 @@ def _form(valor: str = "", msg: str = "") -> str:
             "(CAR, INPE, Ibama) respondem.</small></p>"
             '<p><a href="/carteira">Carteira de imóveis (aviso de desmate ou embargo novo) →</a><br>'
             '<a href="/lote">Vários imóveis de uma vez →</a><br>'
+            '<a href="/estudo">Estudo: o mapa de satélite acerta a mata? →</a><br>'
             '<a href="/escritorio">Dados do escritório (vão no rascunho do PRADA) →</a></p>')
 
 
@@ -349,6 +378,19 @@ def criar_servidor(porta: int, pasta: str, gerar=None, host: str = "127.0.0.1", 
             q = parse_qs(self.rfile.read(n).decode("utf-8", "replace"))
             car = (q.get("car") or [""])[0]
             msg = ""
+            if u.path in ("/estudo/rotular", "/estudo/desfazer"):
+                con = estudo.conectar()
+                try:
+                    if u.path == "/estudo/desfazer":
+                        estudo.desfazer(con)
+                    else:
+                        try:
+                            estudo.rotular(con, int((q.get("id") or ["0"])[0]), (q.get("rotulo") or [""])[0])
+                        except ValueError as e:
+                            return self._enviar(json.dumps({"erro": str(e)}).encode(), "application/json", status=400)
+                finally:
+                    con.close()
+                return self._enviar(b'{"ok": true}', "application/json")
             if u.path == "/carteira/incluir_lote":
                 cods, _ = ler_lote((q.get("cars") or [""])[0])
                 with _trava:
@@ -407,6 +449,24 @@ def criar_servidor(porta: int, pasta: str, gerar=None, host: str = "127.0.0.1", 
                         with open(arq, "rb") as f:
                             return self._enviar(f.read(), TIPOS[os.path.splitext(nome)[1]],
                                                 extra={"Cache-Control": "max-age=86400"})
+            if u.path == "/estudo":
+                with open(os.path.join(ESTATICO, "estudo.html"), "rb") as f:
+                    return self._enviar(f.read())
+            if u.path == "/estudo/proximo":
+                con = estudo.conectar()
+                try:
+                    p = estudo.proximo(con)
+                    d = estudo.progresso(con) | {"ponto": {"id": p["id"], "lon": p["lon"], "lat": p["lat"]} if p else None}
+                finally:
+                    con.close()
+                return self._enviar(json.dumps(d).encode(), "application/json")
+            if u.path == "/estudo/resultado":
+                con = estudo.conectar()
+                try:
+                    corpo = _estudo_html(estudo.resultado(con), estudo.progresso(con))
+                finally:
+                    con.close()
+                return self._enviar(_pagina(corpo))
             if u.path in ("/mapa/ponto", "/mapa/limites", "/mapa/municipios"):
                 return self._mapa_json(u.path, q)
             if u.path == "/lote":
