@@ -15,39 +15,46 @@ html,body{margin:0;height:100%;font-family:system-ui,sans-serif;color:#222}
 #regra.fechada .corpo{display:none}
 #botoes{min-height:84px;display:flex;flex-wrap:wrap;gap:10px;justify-content:center;align-items:center;background:#fafafa;border-top:1px solid #ddd;padding:6px}
 button{border:0;border-radius:8px;padding:12px 16px;font-size:1.02em;cursor:pointer;color:#fff}
-.mata{background:#2e7d32}.plantacao{background:#f9a825;color:#222}.nao{background:#8d6e63}.incerto{background:#757575}
+.mata{background:#1b5e20}.recup{background:#7cb342}.plantacao{background:#f9a825;color:#222}.nao{background:#8d6e63}.incerto{background:#757575}
 .leve{background:#fff;color:#444;border:1px solid #aaa}
 #nota{padding:8px;border:1px solid #aaa;border-radius:6px;width:180px}
 .dica{color:#666;font-size:.88em}
 </style></head><body>
 <div id="topo"><b>Estudo: é mata?</b><a href="/">← GeoAgro</a><a href="/estudo/resultado">Ver resultado</a>
 <span id="prog"></span>
-<span class="dica">Teclas: 1 mata · 2 plantação · 3 não é mata · 4 não dá para saber · Z desfazer · V ver em volta</span></div>
+<span class="dica">Teclas: 1 mata · 2 em recuperação · 3 plantação · 4 não é mata · 5 não dá para saber · Z desfazer · V ver em volta</span></div>
 <div id="barra"></div>
 <div id="caixa"><div id="mapa"></div>
 <div id="regra"><b>O que conta como mata?</b> <a href="#" id="abrir">esconder</a>
 <div class="corpo">
 <p>Olhe só o <b>quadrado amarelo</b> (30 x 30 m) e responda pelo que cobre a maior parte dele.</p>
 <h3>1 · É mata</h3><ul>
-<li>Mata nativa fechada, de beira de rio ou de morro</li>
-<li>Mata em recuperação (capoeira) com copas que já se tocam</li>
-<li>Cerrado e cerradão</li><li>Mata de brejo e várzea com vegetação natural</li></ul>
-<h3>2 · Plantação de árvores</h3><ul>
+<li>Mata nativa fechada, de beira de rio ou de morro: copas grandes e de tamanhos diferentes, textura irregular, sombra escura entre as copas</li>
+<li>Cerrado e cerradão com árvores formando um conjunto</li>
+<li>Mata de brejo e várzea com vegetação natural</li></ul>
+<h3>2 · Mata em recuperação</h3><ul>
+<li>Capoeira: arbustos e árvores baixas, copas pequenas e parecidas, ainda com falhas mostrando o chão ou capim</li>
+<li>Faixa nova na beira de rio ou de nascente que está fechando, muitas vezes ao lado de mata mais velha</li>
+<li>Pasto abandonado que virou "sujo" denso, com árvores nascendo por toda parte (não só algumas soltas)</li>
+<li>Na dúvida entre 1 e 2: se as copas já formam um teto fechado e alto, é 1</li></ul>
+<h3>3 · Plantação de árvores</h3><ul>
 <li>Eucalipto, pinus, seringueira: fileiras retas, copas iguais</li>
-<li>Pomar (laranja, manga) e café</li></ul>
-<h3>3 · Não é mata</h3><ul>
+<li>Pomar (laranja, manga) e café</li>
+<li>Reflorestamento em linhas retas também é plantação, mesmo com espécies nativas</li></ul>
+<h3>4 · Não é mata</h3><ul>
 <li>Pasto, mesmo com árvores soltas</li><li>Cana, soja, milho, solo arado</li>
 <li>Estrada, casa, curral, represa, rio aberto</li></ul>
-<h3>4 · Não dá para saber</h3><ul>
+<h3>5 · Não dá para saber</h3><ul>
 <li>Imagem com nuvem, sombra forte ou borrada</li>
-<li>Quadrado dividido meio a meio entre mata e outra coisa</li></ul>
+<li>Quadrado dividido meio a meio entre coisas diferentes</li></ul>
 <p class="dica">A imagem é da Esri (foto de satélite recente, data varia por lugar). Use "ver em volta" para entender o lugar.</p>
 </div></div></div>
 <div id="botoes">
  <button class="mata" data-r="mata">1 · É mata</button>
- <button class="plantacao" data-r="plantacao">2 · Plantação de árvores</button>
- <button class="nao" data-r="nao_mata">3 · Não é mata</button>
- <button class="incerto" data-r="incerto">4 · Não dá para saber</button>
+ <button class="recup" data-r="recuperacao">2 · Mata em recuperação</button>
+ <button class="plantacao" data-r="plantacao">3 · Plantação de árvores</button>
+ <button class="nao" data-r="nao_mata">4 · Não é mata</button>
+ <button class="incerto" data-r="incerto">5 · Não dá para saber</button>
  <input id="nota" placeholder="Observação (opcional)" maxlength="200">
  <button class="leve" id="volta">V · Ver em volta</button>
  <button class="leve" id="desfazer">Z · Desfazer</button>
@@ -103,7 +110,7 @@ document.getElementById('abrir').onclick = e => {
 };
 document.onkeydown = e => {
   if (e.target.tagName === 'INPUT') return;          // digitando a observação
-  const m = {'1': 'mata', '2': 'plantacao', '3': 'nao_mata', '4': 'incerto'}[e.key];
+  const m = {'1': 'mata', '2': 'recuperacao', '3': 'plantacao', '4': 'nao_mata', '5': 'incerto'}[e.key];
   if (m) responder(m);
   else if (e.key === 'z' || e.key === 'Z') desfazer();
   else if (e.key === 'v' || e.key === 'V') { longe = !longe; mostrar(); }

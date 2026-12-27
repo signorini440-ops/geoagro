@@ -44,7 +44,8 @@ DESCRICAO = {
     "silvicultura": "Silvicultura (eucalipto, pinus), longe da mata",
     "outros": "Outros usos (água, cidade, solo exposto), longe da mata",
 }
-ROTULOS = ("mata", "plantacao", "nao_mata", "incerto")
+ROTULOS = ("mata", "recuperacao", "plantacao", "nao_mata", "incerto")
+MATA = ("mata", "recuperacao")   # quando a pergunta é só "mata ou não", as duas somam
 REPETIDOS = 20        # pontos mostrados 2 vezes, para medir se a classificação é consistente
 DISTANCIA_REPETICAO = 30
 
@@ -75,7 +76,7 @@ CREATE TABLE IF NOT EXISTS fila (
 );
 CREATE TABLE IF NOT EXISTS rotulos (
     posicao INTEGER PRIMARY KEY REFERENCES fila(posicao),
-    rotulo  TEXT NOT NULL CHECK (rotulo IN ('mata', 'plantacao', 'nao_mata', 'incerto')),
+    rotulo  TEXT NOT NULL CHECK (rotulo IN ('mata', 'recuperacao', 'plantacao', 'nao_mata', 'incerto')),
     quando  TEXT NOT NULL,
     nota    TEXT
 );
@@ -90,12 +91,17 @@ CREATE TABLE IF NOT EXISTS mapas (
     PRIMARY KEY (ponto_id, mapa)
 );
 
--- Resposta da pessoa por ponto (1ª vez que viu), em 2 classes: plantação conta como "não é mata".
--- Pontos "não dá para saber" ficam de fora.
-CREATE VIEW IF NOT EXISTS v_comparacao AS
+"""
+
+VISOES = """
+DROP VIEW IF EXISTS v_comparacao;
+DROP VIEW IF EXISTS v_consistencia;
+-- Resposta da pessoa por ponto (1ª vez que viu), em 2 classes: mata e mata em recuperação somam
+-- como "mata"; plantação conta como "não é mata". Pontos "não dá para saber" ficam de fora.
+CREATE VIEW v_comparacao AS
 SELECT p.id, p.estrato, p.classe_mb,
        CASE WHEN p.estrato = 'nativa' THEN 'mata' ELSE 'nao_mata' END AS mapa,
-       CASE WHEN r.rotulo = 'mata' THEN 'mata' ELSE 'nao_mata' END AS pessoa,
+       CASE WHEN r.rotulo IN ('mata', 'recuperacao') THEN 'mata' ELSE 'nao_mata' END AS pessoa,
        r.rotulo AS resposta
 FROM pontos p
 JOIN fila f ON f.ponto_id = p.id AND f.repeticao = 0
@@ -103,7 +109,7 @@ JOIN rotulos r ON r.posicao = f.posicao
 WHERE r.rotulo <> 'incerto';
 
 -- Pontos vistos 2 vezes: a resposta foi a mesma?
-CREATE VIEW IF NOT EXISTS v_consistencia AS
+CREATE VIEW v_consistencia AS
 SELECT f1.ponto_id, r1.rotulo AS primeira, r2.rotulo AS segunda, (r1.rotulo = r2.rotulo) AS igual
 FROM fila f1 JOIN rotulos r1 ON r1.posicao = f1.posicao
 JOIN fila f2 ON f2.ponto_id = f1.ponto_id AND f2.repeticao = 1
@@ -132,7 +138,27 @@ def conectar(caminho: str | None = None) -> sqlite3.Connection:
     con = sqlite3.connect(caminho or arquivo(), timeout=10)
     con.row_factory = sqlite3.Row
     con.executescript(ESQUEMA)
+    _migrar(con)
+    con.executescript(VISOES)
     return con
+
+
+def _migrar(con):
+    """Banco criado antes da opção "em recuperação": refaz a tabela de respostas, mantendo-as."""
+    sql = con.execute("SELECT sql FROM sqlite_master WHERE name = 'rotulos'").fetchone()[0]
+    if "recuperacao" in sql:
+        return
+    novo = ESQUEMA[ESQUEMA.index("CREATE TABLE IF NOT EXISTS rotulos"):]
+    novo = novo[:novo.index(");") + 2].replace("IF NOT EXISTS rotulos", "rotulos_novo")
+    con.executescript(f"""
+        BEGIN;
+        DROP VIEW IF EXISTS v_comparacao;
+        DROP VIEW IF EXISTS v_consistencia;
+        {novo}
+        INSERT INTO rotulos_novo SELECT * FROM rotulos;
+        DROP TABLE rotulos;
+        ALTER TABLE rotulos_novo RENAME TO rotulos;
+        COMMIT;""")
 
 
 # ------------------------------------------------------------------ sorteio

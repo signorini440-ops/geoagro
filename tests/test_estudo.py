@@ -34,8 +34,8 @@ def _banco(tmp_path):
 
 def test_resultado_pesa_pela_area(tmp_path):
     con = _banco(tmp_path)
-    for i in range(10):                       # 8 de 10 "nativa" são mata
-        estudo.rotular(con, i, "mata" if i < 8 else "nao_mata")
+    for i in range(10):                       # 8 de 10 "nativa" são mata (2 delas em recuperação)
+        estudo.rotular(con, i, ("recuperacao" if i < 2 else "mata") if i < 8 else "nao_mata")
     for i in range(10, 20):       # 1 de 9 "pastagem" é mata; 1 incerto (fora); plantação conta como não mata
         estudo.rotular(con, i, "mata" if i == 10 else ("incerto" if i == 11 else ("plantacao" if i == 12 else "nao_mata")))
     estudo.rotular(con, 20, "mata")           # repetição do 19, resposta diferente
@@ -114,3 +114,25 @@ def test_fila_repete_pontos_longe_do_original(tmp_path):
     assert len(f) == 110 and sum(r[2] for r in f) == 10
     pos = {(r[1], r[2]): r[0] for r in f}
     assert all(pos[(p, 1)] - pos[(p, 0)] >= 30 for (p, rep) in pos if rep == 1)
+
+
+def test_banco_antigo_ganha_opcao_recuperacao_sem_perder_respostas(tmp_path):
+    import sqlite3
+    arq = str(tmp_path / "velho.sqlite")
+    velho = sqlite3.connect(arq)
+    velho.executescript("""
+        CREATE TABLE pontos (id INTEGER PRIMARY KEY, lon REAL, lat REAL, estrato TEXT, classe_mb INTEGER,
+                             classe_mb_2008 INTEGER, cod_imovel TEXT, municipio TEXT);
+        CREATE TABLE fila (posicao INTEGER PRIMARY KEY, ponto_id INTEGER, repeticao INTEGER DEFAULT 0);
+        CREATE TABLE rotulos (posicao INTEGER PRIMARY KEY, rotulo TEXT NOT NULL
+                              CHECK (rotulo IN ('mata', 'plantacao', 'nao_mata', 'incerto')), quando TEXT, nota TEXT);
+        CREATE VIEW v_comparacao AS SELECT * FROM rotulos;
+        INSERT INTO pontos VALUES (0, 0, 0, 'nativa', 3, 3, NULL, NULL), (1, 0, 0, 'nativa', 3, 3, NULL, NULL);
+        INSERT INTO fila VALUES (0, 0, 0), (1, 1, 0);
+        INSERT INTO rotulos VALUES (0, 'plantacao', '2026-12-27T10:00:00', 'antiga');""")
+    velho.commit()
+    velho.close()
+    con = estudo.conectar(arq)
+    assert con.execute("SELECT rotulo, nota FROM rotulos").fetchone()[:] == ("plantacao", "antiga")
+    estudo.rotular(con, 1, "recuperacao")
+    assert estudo.progresso(con)["feitos"] == 2
