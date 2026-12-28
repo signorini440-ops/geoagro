@@ -116,6 +116,7 @@ def test_paginas_mapas_e_perguntas(tmp_path, monkeypatch):
 
 
 def test_mata_por_imovel_e_municipio_sem_contar_sobreposicao(tmp_path, monkeypatch):
+    pytest.importorskip("exactextract")          # só quem monta o banco regional precisa dele
     import geopandas as gpd
     from shapely.geometry import box
     from geoagro import regiao
