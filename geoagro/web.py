@@ -730,7 +730,10 @@ def main(argv=None):
     a = ap.parse_args(argv)
     import faulthandler
     import sys
-    faulthandler.enable()          # se o Python cair por dentro, o motivo vai para a saída de erros
+    try:
+        faulthandler.enable()      # se o Python cair por dentro, o motivo vai para a saída de erros
+    except (OSError, ValueError, AttributeError):   # saída sem arquivo por trás (ex.: dentro dos testes)
+        pass
     try:
         srv = criar_servidor(a.porta, a.pasta, host=a.host)
     except OSError:
