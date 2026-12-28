@@ -29,7 +29,7 @@ A ficha é documento de apoio. Não é laudo e não substitui profissional habil
 python -m geoagro.web --porta 8000
 ```
 
-Abra http://localhost:8000, digite o código do CAR e baixe a ficha. As fichas ficam em `fichas_web/`. Use `--host 0.0.0.0` para abrir na rede.
+Abra http://localhost:8000. O mapa ocupa a tela e as ferramentas ficam em cinco áreas: Imóvel (achar no mapa, ficha, PRADA, carteira, vários imóveis), Mapas (o que aparece ao fundo e o detalhe de cada base), Marcar (pontos do estudo da mata), Notas (acerto do MapBiomas) e Perguntas (em breve). As fichas ficam em `fichas_web/`. Use `--host 0.0.0.0` para abrir na rede.
 
 
 ## Página, carteira e cópias locais
