@@ -130,39 +130,88 @@ def _pct(v):
     return "–" if v is None else f"{100 * v:.0f}%"
 
 
-def _estudo_html(r: dict, prog: dict) -> str:
-    """Resultado do estudo de acerto da mata (contas em estudo.resultado, com SQL)."""
+def _estudo_html(r: dict, prog: dict, notas=None, madura=None, cons=None) -> str:
+    """Área Notas: a nota de cada mapa contra os pontos marcados (contas em estudo.notas e estudo.resultado)."""
     ha = lambda v: f"{v:,.0f}".replace(",", ".")  # noqa: E731
+    pp = lambda v, m: f"{100 * v:.0f}%" + (f" <small>± {100 * m:.0f}</small>" if m is not None else "")  # noqa: E731
+    nome = lambda k: html.escape(bases.POR_CHAVE[k].nome if k in bases.POR_CHAVE else k)  # noqa: E731
+    titulo = "<h1>Notas dos mapas de mata</h1>"
+    topo = (f"<p>{prog['feitos']} de {prog['total']} pontos marcados. "
+            + ("Obrigado: todos os pontos foram vistos.</p>" if prog["feitos"] >= prog["total"]
+               else '<a href="/estudo">Continuar marcando</a></p>'))
+    if not r["pronto"]:
+        return f"{titulo}{topo}<p>As notas aparecem aqui depois das suas primeiras respostas.</p>"
+    poucos = [e["estrato"] for e in r["estratos"] if (e["pontos"] or 0) < 2]
+    if poucos or not notas:
+        return (f"{titulo}{topo}<p class=\"alerta\">{len(poucos)} de {len(r['estratos'])} grupos ainda têm menos de 2 "
+                "respostas. As notas aparecem quando todos tiverem pelo menos 2.</p>")
+
+    def veredito(d):
+        if d["dif_mapbiomas"] is None:
+            return '<span class="fraco">referência</span>'
+        dif, m = d["dif_mapbiomas"], d["margem_dif"]
+        txt = f"{100 * dif:+.1f} <small>± {100 * m:.1f}</small>".replace(".", ",")
+        if dif - m > 0:
+            return f'<span class="ok">{txt} melhor</span>'
+        if dif + m < 0:
+            return f'<span class="alerta">{txt} pior</span>'
+        return f"{txt} <small>empate</small>"
     linhas = "".join(
+        f"<tr><td>{nome(d['mapa'])}</td><td>{pp(d['acerto_geral'], d['margem_geral'])}</td>"
+        f"<td>{veredito(d)}</td><td>{pp(d['acerto_usuario'], d['margem_usuario'])}</td>"
+        f"<td>{pp(d['acerto_produtor'], d['margem_produtor'])}</td></tr>" for d in notas)
+    tabela = ('<div class="tabela"><table><thead><tr><th scope="col">Mapa</th><th scope="col">Acerto geral</th>'
+              '<th scope="col">Contra o MapBiomas</th><th scope="col">Quando diz mata, é mata</th>'
+              f'<th scope="col">Da mata que existe, mostra</th></tr></thead><tbody>{linhas}</tbody></table></div>')
+    linhas2 = "".join(
+        f"<tr><td>{nome(d['mapa'])}</td><td>{ha(d['mata_no_mapa_ha'])} ha</td><td>{100 * d['acerto_simples']:.0f}%</td>"
+        f"<td>{d['plantacao_como_mata'][0]} de {d['plantacao_como_mata'][1]}</td></tr>" for d in notas)
+    tabela2 = ('<h2>Mais sobre cada mapa</h2><div class="tabela"><table><thead><tr><th scope="col">Mapa</th>'
+               '<th scope="col">Mata no mapa</th><th scope="col">Conta simples</th>'
+               f'<th scope="col">Plantação que chama de mata</th></tr></thead><tbody>{linhas2}</tbody></table></div>')
+    est = notas[0]
+    resumo = (f'<div class="dado"><span>Mata estimada pelos seus pontos</span><span>{ha(est["mata_estimada_ha"])} ha '
+              f'<small>± {ha(est["margem_estimada_ha"])}</small></span></div>'
+              f'<div class="dado"><span>Área estudada (imóveis do CAR no Oeste Paulista)</span><span>{ha(r["area_total_ha"])} ha</span></div>')
+    if cons and cons["pares"]:
+        resumo += (f'<div class="dado"><span>Pontos vistos 2 vezes: mesma resposta</span><span>{cons["iguais"]} de {cons["pares"]}'
+                   f'</span></div><div class="dado"><span>Pontos vistos 2 vezes: mesmo "é mata ou não"</span>'
+                   f'<span>{cons["iguais_mata_ou_nao"]} de {cons["pares_sem_incerto"]}</span></div>')
+    sens = ""
+    if madura:
+        sens = ("<h2>E se mata em recuperação não contasse?</h2><p>Mesmas contas, contando só a mata formada.</p>"
+                '<div class="tabela"><table><thead><tr><th scope="col">Mapa</th><th scope="col">Quando diz mata, é mata</th>'
+                '<th scope="col">Da mata que existe, mostra</th></tr></thead><tbody>'
+                + "".join(f"<tr><td>{nome(d['mapa'])}</td><td>{pp(d['acerto_usuario'], d['margem_usuario'])}</td>"
+                          f"<td>{pp(d['acerto_produtor'], d['margem_produtor'])}</td></tr>" for d in madura)
+                + f"</tbody></table></div><p class=\"fraco\">Mata formada estimada: {ha(madura[0]['mata_estimada_ha'])} ha "
+                f"± {ha(madura[0]['margem_estimada_ha'])}.</p>")
+    grupos = "".join(
         f"<tr><td>{html.escape(e['descricao'])}</td><td>{ha(e['area_ha'])} ha</td><td>{e['pontos']}</td>"
         f"<td>{_pct(e['prop_mata'])}</td></tr>" for e in r["estratos"])
-    topo = (f"<p>{prog['feitos']} de {prog['total']} pontos marcados. "
-            '<a href="/estudo">Continuar marcando</a></p>')
-    titulo = "<h1>Estudo: o MapBiomas acerta a mata?</h1>"
-    outros = ('<p class="fraco">Os outros mapas já estão na área Mapas. A nota de cada um entra na próxima etapa; '
-              'uma conta simples já aparece em <a href="/perguntas?p=acerto_por_mapa">Perguntas</a>.</p>')
-    if not r["pronto"]:
-        return f"{titulo}{topo}<p>A nota aparece aqui depois das suas primeiras respostas.</p>{outros}"
-    poucos = [e["estrato"] for e in r["estratos"] if (e["pontos"] or 0) < 2]
-    faltam = (f'<p class="alerta">{len(poucos)} de {len(r["estratos"])} grupos ainda têm menos de 2 respostas. '
-              "Os totais aparecem quando todos tiverem pelo menos 2.</p>" if poucos else "")
-    dado = lambda nome, v: f'<div class="dado"><span>{nome}</span><span>{v}</span></div>'  # noqa: E731
-    resumo = "" if poucos else (
-        dado("Mata que o MapBiomas mostra nos imóveis", f"{ha(r['mapa_mata_ha'])} ha")
-        + dado("Mata estimada pelos pontos", f"{ha(r['mata_estimada_ha'])} ha, margem de ± {ha(1.96 * r['erro_padrao_ha'])} ha")
-        + dado("Quando o mapa diz mata, é mata", _pct(r["acerto_usuario"]))
-        + dado("Da mata que existe, o mapa mostra", _pct(r["acerto_produtor"]))
-        + dado("Pontos vistos 2 vezes com a mesma resposta", f"{r['repetidos_iguais']} de {r['repetidos']}"))
-    return (f"{titulo}{topo}{faltam}{resumo}<h2>Por grupo de pontos</h2>"
+    return (f"{titulo}{topo}<p>Cada mapa foi comparado com o que você viu na imagem, nos mesmos pontos. "
+            f"O número depois do ± é a margem de erro (95%).</p>{tabela}{resumo}{tabela2}"
+            "<h2>Como ler</h2><ul>"
+            "<li><b>Acerto geral</b>: em quanto da área o mapa acerta se é mata ou não. Fica alto em todos porque a maior "
+            "parte da região é pasto e lavoura, fácil de acertar.</li>"
+            "<li><b>Contra o MapBiomas</b>: diferença no acerto geral, em pontos percentuais, medida nos mesmos pontos. "
+            "\"Empate\" quer dizer que a diferença cabe na margem de erro.</li>"
+            "<li><b>Conta simples</b>: só a porcentagem de pontos certos, sem pesar pela área. Erra porque sorteamos "
+            "mais pontos onde há mata (para medir melhor a mata), e lá os mapas erram mais.</li>"
+            "<li><b>Quando diz mata, é mata</b>: das áreas que o mapa pinta de mata, quanto é mata de verdade.</li>"
+            "<li><b>Da mata que existe, mostra</b>: da mata que você viu, quanto o mapa pinta.</li>"
+            "<li><b>Plantação que chama de mata</b>: dos pontos que você marcou como plantação, quantos o mapa chama de mata.</li></ul>"
+            f"{sens}<h2>Por grupo de pontos</h2>"
             '<div class="tabela"><table><thead><tr><th scope="col">Grupo (pelo MapBiomas)</th><th scope="col">Área</th>'
-            f'<th scope="col">Pontos</th><th scope="col">Eram mata</th></tr></thead><tbody>{linhas}</tbody></table></div>'
+            f'<th scope="col">Pontos</th><th scope="col">Eram mata</th></tr></thead><tbody>{grupos}</tbody></table></div>'
             "<p><small>Pontos sorteados ao acaso dentro de cada grupo e pesados pela área do grupo. "
-            f'Respostas "não dá para saber" ficam fora da conta.</small></p>{outros}')
+            "\"Não dá para saber\" fica fora; plantação conta como não mata; mata em recuperação conta como mata. "
+            "Contas: Olofsson e outros (2014) e, para os mapas que não fizeram os grupos, Stehman (2014). "
+            'As mesmas contas em SQL estão em <a href="/perguntas?p=acerto_por_mapa">Perguntas</a>.</small></p>')
 
 
 LINKS = ('<div class="links"><a href="/">Achar um imóvel</a><a href="/carteira">Minha carteira</a>'
          '<a href="/lote">Vários imóveis de uma vez</a><a href="/escritorio">Dados do escritório</a></div>')
-
 
 def _escritorio_html(msg: str = "") -> str:
     c = config.ler()
@@ -532,7 +581,8 @@ def criar_servidor(porta: int, pasta: str, gerar=None, host: str = "127.0.0.1", 
             if u.path == "/estudo/resultado":
                 con = estudo.conectar()
                 try:
-                    corpo = _estudo_html(estudo.resultado(con), estudo.progresso(con))
+                    corpo = _estudo_html(estudo.resultado(con), estudo.progresso(con), estudo.notas(con),
+                                         estudo.notas(con, so_mata_madura=True), estudo.consistencia(con))
                 finally:
                     con.close()
                 return self._enviar(tela.montar(corpo, area="notas", titulo="Notas", largo=True))

@@ -70,7 +70,7 @@ def test_pagina_do_estudo(tmp_path, monkeypatch):
             assert False
         except urllib.error.HTTPError as e:
             assert e.code == 400
-        assert "Estudo" in urllib.request.urlopen(base + "/estudo/resultado").read().decode()
+        assert "Notas dos mapas" in urllib.request.urlopen(base + "/estudo/resultado").read().decode()
     finally:
         srv.shutdown()
 
@@ -136,3 +136,35 @@ def test_banco_antigo_ganha_opcao_recuperacao_sem_perder_respostas(tmp_path):
     assert con.execute("SELECT rotulo, nota FROM rotulos").fetchone()[:] == ("plantacao", "antiga")
     estudo.rotular(con, 1, "recuperacao")
     assert estudo.progresso(con)["feitos"] == 2
+
+
+def test_notas_de_cada_mapa(tmp_path):
+    """MapBiomas (fez os grupos) e outro mapa: as contas por razão (Stehman) batem com a conta direta."""
+    con = _banco(tmp_path)
+    ref = ["mata"] * 8 + ["nao_mata"] * 2 + ["mata"] + ["nao_mata"] * 9   # 8/10 e 1/10
+    for i, r in enumerate(ref):
+        estudo.rotular(con, i, r)
+    estudo.rotular(con, 20, "nao_mata")
+    mb = [(i, "mapbiomas_2025", int(i < 10)) for i in range(20)]
+    # outro mapa: nativa diz mata em 0-6 (6 certos + 1 errado... ponto 8 é não mata); pastagem diz mata em 10 e 12
+    ou = [(i, "outro", int(i in (0, 1, 2, 3, 4, 5, 8, 10, 12))) for i in range(20)]
+    con.executemany("INSERT INTO mapas (ponto_id, mapa, mata) VALUES (?,?,?)", mb + ou)
+    con.commit()
+    n = {d["mapa"]: d for d in estudo.notas(con)}
+    m = n["mapbiomas_2025"]
+    assert abs(m["acerto_usuario"] - 0.8) < 1e-9
+    assert abs(m["mata_estimada_ha"] - (100 * 0.8 + 900 * 0.1)) < 1e-6
+    assert abs(m["acerto_produtor"] - 80 / 170) < 1e-9
+    assert abs(m["acerto_geral"] - (100 * 0.8 + 900 * 0.9) / 1000) < 1e-9
+    assert m["margem_mapa_ha"] == 0          # o mapa que fez os grupos sabe a própria área
+    o = n["outro"]
+    # mapa diz mata: nativa 7 pontos (6 mata), pastagem 2 pontos (1 mata) -> pesos 100/10 e 900/10
+    ua = (100 * 6 / 10 + 900 * 1 / 10) / (100 * 7 / 10 + 900 * 2 / 10)
+    assert abs(o["acerto_usuario"] - ua) < 1e-9
+    assert abs(o["acerto_produtor"] - (100 * 6 / 10 + 900 * 1 / 10) / 170) < 1e-9
+    certo_n = sum(int(i in (0, 1, 2, 3, 4, 5, 8)) == int(ref[i] == "mata") for i in range(10))
+    certo_p = sum(int(i in (10, 12)) == int(ref[i] == "mata") for i in range(10, 20))
+    assert abs(o["acerto_geral"] - (100 * certo_n / 10 + 900 * certo_p / 10) / 1000) < 1e-9
+    assert abs(o["dif_mapbiomas"] - (o["acerto_geral"] - m["acerto_geral"])) < 1e-9
+    assert o["plantacao_como_mata"] == (0, 0)
+    assert estudo.consistencia(con) == {"pares": 1, "iguais": 1, "iguais_mata_ou_nao": 1, "pares_sem_incerto": 1}

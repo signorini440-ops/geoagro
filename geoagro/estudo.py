@@ -487,6 +487,105 @@ def resultado(con) -> dict:
             "faltam_estratos": [l["estrato"] for l in linhas if not l["pontos"]]}
 
 
+# ------------------------------------------------------------------ nota de cada mapa
+
+SQL_NOTAS = """
+SELECT p.id, p.estrato, m.mapa, m.mata AS mapa_mata, r.rotulo
+FROM pontos p
+JOIN fila f ON f.ponto_id = p.id AND f.repeticao = 0
+JOIN rotulos r ON r.posicao = f.posicao
+JOIN mapas m ON m.ponto_id = p.id
+WHERE r.rotulo <> 'incerto'
+ORDER BY p.id
+"""
+
+
+def _razao(grupos, area):
+    """Estimador de razão para amostra estratificada (Stehman 2014, eq. 27 e 28): R = soma(N_h * média y_h) /
+    soma(N_h * média x_h), com o erro-padrão. Serve para qualquer mapa, mesmo que os estratos venham de outro mapa."""
+    Y = sum(area[h] * np.mean(g[0]) for h, g in grupos.items())
+    X = sum(area[h] * np.mean(g[1]) for h, g in grupos.items())
+    if X == 0:
+        return None, None
+    R = Y / X
+    v = 0.0
+    for h, (y, x) in grupos.items():
+        n = len(y)
+        if n < 2:
+            continue
+        y, x = np.asarray(y, float), np.asarray(x, float)
+        sy, sx = np.var(y, ddof=1), np.var(x, ddof=1)
+        sxy = np.cov(y, x, ddof=1)[0, 1]
+        v += area[h] ** 2 * (sy + R ** 2 * sx - 2 * R * sxy) / n
+    return R, (v ** 0.5) / X
+
+
+def _media(grupos, area):
+    """Total estimado (soma N_h * média) e o erro-padrão (Stehman 2014, eq. 3 e 25)."""
+    t = sum(area[h] * np.mean(v) for h, v in grupos.items())
+    v = sum(area[h] ** 2 * np.var(v, ddof=1) / len(v) for h, v in grupos.items() if len(v) > 1)
+    return t, v ** 0.5
+
+
+def notas(con, so_mata_madura: bool = False) -> list[dict]:
+    """Nota de cada mapa contra as respostas da pessoa, com peso pela área de cada estrato.
+
+    Por mapa: acerto geral, acerto do usuário (quando o mapa diz mata, é mata?), acerto do produtor (da mata que
+    existe, quanto o mapa mostra?), área de mata que o mapa mostra e área estimada pelos pontos, cada um com a margem
+    de 95% (1,96 x erro-padrão). Mata em recuperação conta como mata; com `so_mata_madura`, não conta. Plantação nunca
+    conta. Os estratos foram feitos pelo MapBiomas; para os outros mapas o estimador de Stehman (2014) corrige isso.
+    """
+    area = {r["estrato"]: r["area_ha"] for r in con.execute("SELECT estrato, area_ha FROM estratos")}
+    ref_mata = ("mata",) if so_mata_madura else MATA
+    dados: dict[str, dict[str, list]] = {}
+    for r in con.execute(SQL_NOTAS):
+        dados.setdefault(r["mapa"], {}).setdefault(r["estrato"], []).append(
+            (int(r["mapa_mata"]), int(r["rotulo"] in ref_mata), r["rotulo"], r["id"]))
+    saida = []
+    for mapa, por in dados.items():
+        if set(por) != set(area) or any(len(v) < 2 for v in por.values()):
+            continue
+        g = lambda f: {h: [f(*t[:3]) for t in v] for h, v in por.items()}  # noqa: E731
+        geral, ep_geral = _media(g(lambda m, p, _: int(m == p)), area)
+        tot = sum(area.values())
+        ua, ep_ua = _razao({h: ([t[0] * t[1] for t in v], [t[0] for t in v]) for h, v in por.items()}, area)
+        pa, ep_pa = _razao({h: ([t[0] * t[1] for t in v], [t[1] for t in v]) for h, v in por.items()}, area)
+        area_mapa, ep_am = _media(g(lambda m, p, _: m), area)
+        area_ref, ep_ar = _media(g(lambda m, p, _: p), area)
+        plant = [t[0] for v in por.values() for t in v if t[2] == "plantacao"]
+        saida.append({"_acertos": {h: {t[3]: int(t[0] == t[1]) for t in v} for h, v in por.items()},
+            "mapa": mapa, "pontos": sum(len(v) for v in por.values()),
+            "acerto_geral": geral / tot, "margem_geral": 1.96 * ep_geral / tot,
+            # conta simples, sem pesar pela área: o método ingênuo que a conta com peso corrige
+            "acerto_simples": float(np.mean([t[0] == t[1] for v in por.values() for t in v])),
+            "acerto_usuario": ua, "margem_usuario": None if ep_ua is None else 1.96 * ep_ua,
+            "acerto_produtor": pa, "margem_produtor": None if ep_pa is None else 1.96 * ep_pa,
+            "mata_no_mapa_ha": area_mapa, "margem_mapa_ha": 1.96 * ep_am,
+            "mata_estimada_ha": area_ref, "margem_estimada_ha": 1.96 * ep_ar,
+            "plantacao_como_mata": (sum(plant), len(plant)),
+        })
+    # Diferença para o MapBiomas nos mesmos pontos (pareada): mais justa que comparar as duas margens.
+    acertos = {d["mapa"]: d.pop("_acertos") for d in saida}
+    base = acertos.get("mapbiomas_2025")
+    tot = sum(area.values())
+    for d in saida:
+        d["dif_mapbiomas"] = d["margem_dif"] = None
+        if base is not None and d["mapa"] != "mapbiomas_2025":
+            t, ep = _media({h: [v[i] - base[h][i] for i in v if i in base.get(h, {})]
+                            for h, v in acertos[d["mapa"]].items()}, area)
+            d["dif_mapbiomas"], d["margem_dif"] = t / tot, 1.96 * ep / tot
+    return sorted(saida, key=lambda d: -d["acerto_geral"])
+
+
+def consistencia(con) -> dict:
+    """Pontos vistos 2 vezes: a mesma resposta exata e a mesma resposta de mata ou não."""
+    linhas = [tuple(r) for r in con.execute("SELECT primeira, segunda FROM v_consistencia")]
+    bin_ = lambda r: r in MATA  # noqa: E731
+    return {"pares": len(linhas), "iguais": sum(a == b for a, b in linhas),
+            "iguais_mata_ou_nao": sum(bin_(a) == bin_(b) for a, b in linhas if "incerto" not in (a, b)),
+            "pares_sem_incerto": sum("incerto" not in (a, b) for a, b in linhas)}
+
+
 def main(argv=None):
     import argparse
     ap = argparse.ArgumentParser(prog="geoagro.estudo", description="Sorteio e resultado do estudo de acerto da mata")
