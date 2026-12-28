@@ -151,3 +151,19 @@ def test_perguntas_explica_banco_que_falta():
     from geoagro import perguntas
     assert "banco da região" in perguntas._explicar("no such table: regiao.municipios")
     assert "só leitura" in perguntas._explicar("not authorized")
+
+
+def test_perguntas_da_regiao_contam_todos_os_mapas():
+    """Com um mapa a mais no banco (o nosso), as perguntas que exigem 'todos os mapas' não podem ficar vazias."""
+    import sqlite3
+    from geoagro import perguntas, regiao
+    con = sqlite3.connect(":memory:")
+    con.execute("ATTACH ':memory:' AS regiao")
+    con.executescript(regiao.ESQUEMA.replace("CREATE TABLE IF NOT EXISTS ", "CREATE TABLE IF NOT EXISTS regiao."))
+    con.execute("INSERT INTO regiao.imoveis (cod_imovel, municipio, area_calculada_ha) VALUES ('A', 'X', 100)")
+    for i, m in enumerate(["mapbiomas_2025", "worldcover_2021", "io_lulc_2024", "hansen_2024", "altura_meta",
+                           "inventario_sp_2020", "nosso_s2_2025", "mapbiomas_2008"]):
+        con.execute("INSERT INTO regiao.mata_imovel VALUES ('A', ?, ?, ?, 100)", (m, i, i * 2.0))
+    sql = {k: s for k, _, _, s in perguntas.PRONTAS}
+    assert con.execute(sql["pouca_mata"]).fetchall() == [("X", 1, 1, 100.0)]
+    assert len(con.execute(sql["discordancia_imoveis"]).fetchall()) == 1

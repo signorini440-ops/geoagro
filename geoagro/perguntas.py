@@ -104,7 +104,8 @@ ORDER BY mudanca_ha"""),
        MAX(CASE mapa WHEN 'io_lulc_2024' THEN ROUND(pct, 1) END) AS esri,
        MAX(CASE mapa WHEN 'hansen_2024' THEN ROUND(pct, 1) END) AS hansen,
        MAX(CASE mapa WHEN 'altura_meta' THEN ROUND(pct, 1) END) AS altura_meta,
-       MAX(CASE mapa WHEN 'inventario_sp_2020' THEN ROUND(pct, 1) END) AS inventario_sp
+       MAX(CASE mapa WHEN 'inventario_sp_2020' THEN ROUND(pct, 1) END) AS inventario_sp,
+       MAX(CASE mapa WHEN 'nosso_s2_2025' THEN ROUND(pct, 1) END) AS nosso_mapa
 FROM regiao.municipios
 GROUP BY municipio
 ORDER BY area_ha DESC"""),
@@ -126,11 +127,11 @@ ORDER BY sobreposicao_pct DESC"""),
 FROM regiao.mata_imovel m JOIN regiao.imoveis i ON i.cod_imovel = m.cod_imovel
 WHERE m.mapa <> 'mapbiomas_2008' AND i.area_calculada_ha >= 50
 GROUP BY m.cod_imovel
-HAVING COUNT(*) = 6 AND MIN(m.coberto_pct) >= 95   -- fora: imóveis na borda da região, cobertos só em parte
+HAVING COUNT(*) = (SELECT COUNT(DISTINCT mapa) FROM regiao.mata_imovel WHERE mapa <> 'mapbiomas_2008') AND MIN(m.coberto_pct) >= 95   -- fora: imóveis na borda da região, cobertos só em parte
 ORDER BY diferenca_pontos DESC
 LIMIT 30"""),
     ("pouca_mata", "Quantos imóveis têm menos de 20% de mata em todos os mapas?",
-     "Por município, imóveis em que nenhum dos 6 mapas chega a 20% de mata. A Reserva Legal pede 20%, "
+     "Por município, imóveis em que nenhum dos mapas chega a 20% de mata. A Reserva Legal pede 20%, "
      "mas há regras diferentes para imóveis pequenos e para desmatamento antigo: é sinal para conferir.",
      """WITH maior AS (
   SELECT cod_imovel, MAX(pct) AS maior_pct, COUNT(*) AS mapas, MIN(coberto_pct) AS coberto
@@ -138,7 +139,7 @@ LIMIT 30"""),
 SELECT i.municipio, COUNT(*) AS imoveis,
        SUM(maior.maior_pct < 20) AS abaixo_de_20_em_todos,
        ROUND(100.0 * SUM(maior.maior_pct < 20) / COUNT(*), 1) AS pct_dos_imoveis
-FROM regiao.imoveis i JOIN maior ON maior.cod_imovel = i.cod_imovel AND maior.mapas = 6 AND maior.coberto >= 95
+FROM regiao.imoveis i JOIN maior ON maior.cod_imovel = i.cod_imovel AND maior.mapas = (SELECT COUNT(DISTINCT mapa) FROM regiao.mata_imovel WHERE mapa <> 'mapbiomas_2008') AND maior.coberto >= 95
 GROUP BY i.municipio
 ORDER BY abaixo_de_20_em_todos DESC"""),
     ("embargos", "Quais imóveis têm embargo?",
