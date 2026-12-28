@@ -9,4 +9,3 @@ requests
 certifi
 pytest
 python-docx
-exactextract

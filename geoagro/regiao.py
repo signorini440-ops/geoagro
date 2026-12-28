@@ -1,6 +1,7 @@
 """Banco regional: os 59 mil imóveis do CAR da cópia guardada, ligados aos mapas de mata, ao MapBiomas de 2008 e de
 2025, ao desmatamento do PRODES e aos embargos do Ibama e do ICMBio. Fica em regiao.sqlite, ao lado do estudo.
 
+    pip install exactextract          # só para montar; o site e as perguntas não precisam dele
     python -m geoagro.regiao          # monta tudo (uns 10 minutos)
 
 Cuidados:
