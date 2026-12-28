@@ -346,7 +346,8 @@ def zip_lote(cods: list[str], pasta: str) -> bytes:
     tab = io.StringIO()
     w = csv.writer(tab, delimiter=";")
     w.writerow(["Código do CAR", "Município", "Área (ha)", "Alertas", "APP total (ha)", "APP a recompor (ha)",
-                "Reserva Legal que falta (ha)", "Nascentes", "Situação"])
+                "Reserva Legal que falta (ha)", "Nascentes", "Mata estimada (ha)", "Mata: de (ha)", "Mata: até (ha)",
+                "Situação"])
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         for cod in cods:
             base = os.path.join(pasta, cod)
@@ -362,9 +363,11 @@ def zip_lote(cods: list[str], pasta: str) -> bytes:
                 r = {}
             p = r.get("prada") or {}
             al = [c.get("nome", "") for c in r.get("checagens") or [] if c.get("encontrados")]
+            e = (r.get("mata_margem") or {}).get("estimativa") or {}
             w.writerow([cod, r.get("municipio", ""), _num(r.get("area_calculada_ha")), " | ".join(al),
                         _num(p.get("app_ha")), _num(p.get("app_recompor_ha")), _num(p.get("rl_deficit_ha")),
-                        p.get("nascentes", ""), "ok" if achou else "não gerada"])
+                        p.get("nascentes", ""), _num(e.get("mata_ha")), _num(e.get("de_ha")), _num(e.get("ate_ha")),
+                        "ok" if achou else "não gerada"])
         z.writestr("resumo.csv", "\ufeff" + tab.getvalue())
     return buf.getvalue()
 
@@ -393,6 +396,10 @@ def _resumo(arquivo_json: str) -> tuple[str, str]:
                     ("Reserva legal que falta", prada.get("rl_deficit_ha"))):
         if isinstance(v, (int, float)):
             linhas.append(f'<div class="dado"><span>{nome}</span><span>{_ha(v)}</span></div>')
+        if nome.startswith("Mata em") and (r.get("mata_margem") or {}).get("estimativa"):
+            e = r["mata_margem"]["estimativa"]
+            linhas.append(f'<div class="dado"><span>Mata corrigida pelo estudo (95%)</span>'
+                          f'<span>entre {_ha(e["de_ha"])} e {_ha(e["ate_ha"])}</span></div>')
     for c in r.get("checagens") or []:
         # "leve" é o que a ficha mostra em laranja, como sobreposição pequena de divisa
         cor = "" if not c.get("consultado", True) else ' class="alerta"' if c.get("encontrados") else ' class="ok"'

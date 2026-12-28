@@ -41,6 +41,7 @@ class Resultado:
     comparacao_2008: dict | None = None
     uso_solo: dict | None = None
     prada: dict | None = None
+    mata_margem: dict | None = None
     avisos: list = field(default_factory=list)
 
 
@@ -210,6 +211,13 @@ def analisar(d) -> tuple[Resultado, dict]:
     except Exception as e:  # complemento: não derruba a ficha
         u = None
         r.avisos.append(f"Mapa do MapBiomas não processado: {str(e)[:100]}")
+    try:
+        from . import margem
+        r.mata_margem = margem.calcular(imovel.geometry.iloc[0])
+        if r.mata_margem:
+            extras["margem"] = True
+    except Exception as e:  # complemento: não derruba a ficha
+        r.avisos.append(f"Mata com margem de erro não calculada: {str(e)[:100]}")
     if u is not None:
         extras["uso"] = u.pop("_mapas")
         grade = u.pop("_grade")
@@ -316,7 +324,7 @@ def desenhar(r: Resultado, d, extras, caminho_pdf):
     with PdfPages(caminho_pdf) as pdf:
         # ---------------- página 1
         fig = plt.figure(figsize=(8.27, 11.69))
-        total = 2 + ("comp" in extras) + ("uso" in extras) + ("prada" in extras)
+        total = 2 + ("comp" in extras) + ("uso" in extras) + ("margem" in extras) + ("prada" in extras)
         _cabecalho(fig, r, 1, total)
         dados = [
             ("Área declarada no CAR", f"{r.area_declarada_ha:,.2f} ha".replace(",", "X").replace(".", ",").replace("X", ".")),
@@ -416,7 +424,9 @@ def desenhar(r: Resultado, d, extras, caminho_pdf):
         if "comp" in extras:
             _pagina_2008(pdf, r, d, extras, total)
         if "uso" in extras:
-            _pagina_uso(pdf, r, d, extras, total, pagina=total - ("prada" in extras))
+            _pagina_uso(pdf, r, d, extras, total, pagina=total - ("prada" in extras) - ("margem" in extras))
+        if "margem" in extras:
+            _pagina_margem(pdf, r, total, pagina=total - ("prada" in extras))
         if "prada" in extras:
             _pagina_prada(pdf, r, d, extras, total, pagina=total)
 
@@ -524,6 +534,77 @@ def _pagina_uso(pdf, r: Resultado, d, extras, total, pagina):
 
 def _ha(v) -> str:
     return f"{v:.2f}".replace(".", ",") + " ha"
+
+
+def _pagina_margem(pdf, r: Resultado, total, pagina):
+    """Quanta mata há no imóvel: a mata de cada mapa e a estimativa corrigida pelos pontos do estudo, com margem."""
+    m = r.mata_margem
+    e, f = m["estimativa"], m["so_mata_formada"]
+    fig = plt.figure(figsize=(8.27, 11.69))
+    _cabecalho(fig, r, pagina, total)
+    fig.text(0.06, 0.905, "Quanta mata há no imóvel? (com margem de erro)", fontsize=12, weight="bold")
+    resumo = (f"Mata estimada: entre {_br(e['de_ha'])} e {_br(e['ate_ha'])} ha "
+              f"(mais provável: {_br(e['mata_ha'])} ha)")
+    fig.text(0.06, 0.875, resumo, fontsize=11, color=VERDE, weight="bold")
+    fig.text(0.06, 0.855, f"O MapBiomas sozinho mostra {_br(m['mapbiomas_ha'])} ha. Só a mata já formada, sem a mata "
+             f"em recuperação: entre {_br(f['de_ha'])} e {_br(f['ate_ha'])} ha." if f else "", fontsize=8.5)
+    # gráfico: cada mapa e a faixa estimada
+    mapas = sorted(m["mapas"], key=lambda x: x["mata_ha"])
+    ax = fig.add_axes([0.32, 0.50, 0.60, 0.32])
+    ys = np.arange(len(mapas))
+    ax.axvspan(e["de_ha"], e["ate_ha"], color="#c8e6c9", zorder=0, label="faixa")
+    ax.axvline(e["mata_ha"], color=VERDE, linewidth=1.5, zorder=1)
+    cores = [x["cor"] if x["cor"].upper() not in ("#F1F4F0",) else "#9e9e9e" for x in mapas]
+    ax.barh(ys, [x["mata_ha"] for x in mapas], color=cores, edgecolor="#424242", linewidth=0.5, zorder=2, height=0.6)
+    for y, x in zip(ys, mapas):
+        ax.text(x["mata_ha"], y, f" {_br(x['mata_ha'])} ha" + ("" if x["coberto_pct"] >= 95 else
+                f" (cobre {x['coberto_pct']:.0f}%)"), va="center", fontsize=7.5)
+    ax.set_yticks(ys, [f"{x['nome']}" for x in mapas], fontsize=8)
+    ax.set_xlabel("hectares de mata dentro do imóvel", fontsize=8)
+    ax.tick_params(axis="x", labelsize=7)
+    ax.set_xlim(0, max([x["mata_ha"] for x in mapas] + [e["ate_ha"]]) * 1.25 or 1)
+    for lado in ("top", "right"):
+        ax.spines[lado].set_visible(False)
+    fig.text(0.32, 0.828, "Barras: mata de cada mapa. Faixa verde: mata estimada pelos pontos do estudo (95%); "
+             "linha: o valor mais provável.", fontsize=7.2, color="#424242")
+    # tabela por grupo
+    y = 0.45
+    fig.text(0.06, y, "Como a conta foi feita", fontsize=10, weight="bold")
+    y -= 0.022
+    for col, x, ha in (("Grupo (pelo MapBiomas)", 0.06, "left"), ("Área", 0.64, "right"),
+                       ("Mata nos pontos", 0.79, "right"), ("Mata estimada", 0.94, "right")):
+        fig.text(x, y, col, fontsize=8, weight="bold", ha=ha)
+    y -= 0.019
+    for g in e["grupos"]:
+        fig.text(0.06, y, g["descricao"][:60], fontsize=8)
+        fig.text(0.64, y, f"{_br(g['area_ha'])} ha", fontsize=8, ha="right")
+        fig.text(0.79, y, f"{100 * g['prop_mata']:.0f}% de {g['pontos']}", fontsize=8, ha="right")
+        fig.text(0.94, y, f"{_br(g['mata_ha'])} ha", fontsize=8, ha="right")
+        y -= 0.017
+    fig.text(0.06, y, "Total", fontsize=8, weight="bold")
+    fig.text(0.94, y, f"{_br(e['mata_ha'])} ± {_br(e['margem_ha'])} ha", fontsize=8, ha="right", weight="bold")
+    y -= 0.03
+    expl = ("Como ler: cada mapa de mata dá um número diferente para o mesmo imóvel. Para saber qual acreditar, "
+            f"um estudo conferiu {m['pontos_do_estudo']} pontos sorteados nos imóveis do CAR do Oeste Paulista, um a um, "
+            "na imagem de satélite. Os pontos mostram, em cada tipo de lugar do MapBiomas, quanto era mata de "
+            "verdade (por exemplo: perto da mata, parte do que o MapBiomas chama de pasto era mata). Aplicando essas "
+            "proporções às áreas do imóvel chega-se à faixa verde. Mata em recuperação conta como mata; plantação "
+            "de eucalipto ou seringueira não conta.")
+    limite = ("Limites: a faixa supõe que o MapBiomas erra neste imóvel como erra, em média, na região, e mede só a "
+              "incerteza de termos visto poucos pontos. Num imóvel em particular o erro pode ser maior, porque os "
+              "erros se juntam em manchas. Para uma decisão (PRADA, Reserva Legal), confira na imagem e em campo.")
+    for bloco, cor in ((expl, "#424242"), (limite, VERMELHO)):
+        for ln in textwrap.wrap(bloco, 118):
+            fig.text(0.06, y, ln, fontsize=7.4, color=cor)
+            y -= 0.0145
+        y -= 0.008
+    fonte = ("Contas: estimativa por estratos (Olofsson e outros, 2014). Mapas: MapBiomas, ESA WorldCover, "
+             "Esri/Impact Observatory, Hansen/UMD, Meta/WRI, Inventário Florestal SP e o mapa do GeoAgro (contém dados "
+             "Copernicus Sentinel-2 2025).")
+    for i, ln in enumerate(textwrap.wrap(fonte, 140)):
+        fig.text(0.06, 0.04 - i * 0.012, ln, fontsize=6.5, color=CINZA)
+    pdf.savefig(fig)
+    plt.close(fig)
 
 
 def caminho_docx_prada(caminho_pdf: str) -> str:
