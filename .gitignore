@@ -4,3 +4,6 @@ saida/
 .pytest_cache/
 fichas_web/
 dados/
+instalador/venv/
+instalador/fichas/
+instalador/*.txt

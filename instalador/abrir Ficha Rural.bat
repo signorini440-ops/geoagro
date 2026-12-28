@@ -1,9 +1,12 @@
 @echo off
 chcp 65001 >nul
 cd /d "%~dp0"
-set "GEOAGRO_MAPBIOMAS=%USERPROFILE%\Downloads\GeoAgro_mapbiomas"
-set "GEOAGRO_CACHE_CAR=%~dp0cache_car"
-set "PYTHONPATH=%~dp0app"
+rem o codigo fica em "app" (programa instalado) ou na pasta de cima (projeto baixado do GitHub)
+set "APP=%~dp0app"
+if not exist "%APP%\geoagro" set "APP=%~dp0.."
+if exist "%USERPROFILE%\Downloads\GeoAgro_mapbiomas" set "GEOAGRO_MAPBIOMAS=%USERPROFILE%\Downloads\GeoAgro_mapbiomas"
+if exist "%~dp0app\geoagro" set "GEOAGRO_CACHE_CAR=%~dp0cache_car"
+set "PYTHONPATH=%APP%"
 start "" /min cmd /c "timeout /t 4 /nobreak >nul & start http://localhost:8000"
 echo Ficha Rural aberta em http://localhost:8000 . Deixe esta janela aberta (pode minimizar). Feche para desligar.
 :ligar
