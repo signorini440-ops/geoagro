@@ -1,4 +1,4 @@
-"""Páginas do GeoAgro no navegador: ficha, PRADA, carteira, vários imóveis, mapas e estudo da mata.
+"""Páginas da Ficha Rural no navegador: ficha, PRADA, carteira, vários imóveis, mapas e estudo da mata.
 
 Uso: python -m geoagro.web [--porta 8000] [--pasta fichas_web]
 Depois abra http://localhost:8000 no navegador.
@@ -220,7 +220,7 @@ def _estudo_html(r: dict, prog: dict, notas=None, madura=None, cons=None) -> str
             "mais pontos onde há mata (para medir melhor a mata), e lá os mapas erram mais.</li>"
             "<li><b>Quando diz mata, é mata</b>: das áreas que o mapa pinta de mata, quanto é mata de verdade.</li>"
             "<li><b>Da mata que existe, mostra</b>: da mata vista na marcação, quanto o mapa pinta.</li>"
-            "<li><b>Mapa GeoAgro</b> e <b>método simples</b>: foram testados às cegas. Cada ponto foi julgado por um "
+            "<li><b>Mapa próprio</b> e <b>método simples</b>: foram testados às cegas. Cada ponto foi julgado por um "
             "modelo treinado sem ele e sem os pontos vizinhos (blocos de uns 27 km). O método simples só usa um "
             "limite de verde na imagem da seca, escolhido do mesmo jeito.</li>"
             "<li><b>Plantação que chama de mata</b>: dos pontos marcados como plantação, quantos o mapa chama de mata.</li></ul>"
@@ -682,7 +682,7 @@ def criar_servidor(porta: int, pasta: str, gerar=None, host: str = "127.0.0.1", 
                 if not cods or len(cods) > MAX_LOTE:
                     return self._enviar(_aviso('Lista inválida.'), status=400)
                 return self._enviar(zip_lote(cods, pasta), "application/zip",
-                                    extra={"Content-Disposition": 'attachment; filename="fichas-GeoAgro.zip"'})
+                                    extra={"Content-Disposition": 'attachment; filename="fichas-rurais.zip"'})
             if u.path == "/ficha":
                 texto = (q.get("car") or [""])[0]
                 cod = normalizar(texto)
@@ -724,7 +724,7 @@ def criar_servidor(porta: int, pasta: str, gerar=None, host: str = "127.0.0.1", 
 
 class _Servidor(ThreadingHTTPServer):
     daemon_threads = True
-    # No Windows, "reusar endereço" deixa dois programas ouvirem a mesma porta ao mesmo tempo (abrir o GeoAgro duas
+    # No Windows, "reusar endereço" deixa dois programas ouvirem a mesma porta ao mesmo tempo (abrir a Ficha Rural duas
     # vezes): as páginas iam ora para um, ora para o outro. Lá fica desligado; a 2ª cópia avisa e sai.
     allow_reuse_address = os.name != "nt"
 
@@ -744,7 +744,7 @@ def main(argv=None):
     try:
         srv = criar_servidor(a.porta, a.pasta, host=a.host)
     except OSError:
-        print(f"O GeoAgro já está aberto em http://localhost:{a.porta} (ou outro programa usa a porta {a.porta}).")
+        print(f"A Ficha Rural já está aberta em http://localhost:{a.porta} (ou outro programa usa a porta {a.porta}).")
         return 0
     print(f"Abra http://localhost:{a.porta} no navegador (Ctrl+C para sair)")
     print(time.strftime("%d/%m/%Y %H:%M:%S"), "programa ligado", file=sys.stderr, flush=True)

@@ -1,10 +1,10 @@
-# GeoAgro
+# Ficha Rural
 
 Ferramenta de geoprocessamento para imóveis rurais do Oeste Paulista. A partir do código do CAR, cruza bases públicas (CAR, PRODES, MapBiomas, Ibama, Sentinel-2) e gera uma ficha do imóvel em PDF. O projeto inclui um estudo de acerto dos mapas de vegetação nativa, feito com 320 pontos conferidos na imagem de satélite.
 
 [English version](README.en.md)
 
-![Site do GeoAgro com um imóvel do CAR selecionado](docs/imagens/site-imovel.jpg)
+![Site da Ficha Rural com um imóvel do CAR selecionado](docs/imagens/site-imovel.jpg)
 
 ## O que faz
 
@@ -27,7 +27,7 @@ Resultado em 296 pontos (4 ficaram como "não sei"):
 | Mapa | Acerto geral | Quando diz mata, é mata | Da mata que existe, mostra |
 |---|---|---|---|
 | Altura das árvores (Meta/WRI) | 94% ± 3 | 81% ± 9 | 58% ± 15 |
-| Mapa GeoAgro (Sentinel-2 2025) | 93% ± 3 | 76% ± 10 | 52% ± 15 |
+| Mapa próprio (Sentinel-2 2025) | 93% ± 3 | 76% ± 10 | 52% ± 15 |
 | Esri Land Cover 2024 | 93% ± 3 | 66% ± 10 | 69% ± 17 |
 | Hansen (UMD) 2024 | 93% ± 3 | 74% ± 11 | 52% ± 14 |
 | MapBiomas 2025 | 93% ± 3 | 68% ± 10 | 55% ± 14 |
@@ -49,7 +49,7 @@ O que os números mostram:
 
 O projeto tem um mapa próprio, feito com um classificador (Random Forest) treinado com os pontos marcados e imagens Sentinel-2 de 2025 da seca e da chuva, com 32 medidas por pixel. A avaliação usou validação cruzada por blocos de 0,25°, para que pontos vizinhos não caíssem no treino e no teste ao mesmo tempo. Ficou em 93% ± 3, empatado com o MapBiomas (+0,6 ± 1,4). Um limite só de NDVI na seca, usado como comparação, ficou em 89% ± 4. O mapa sai com uma camada de dúvida, que mostra onde conferir primeiro.
 
-![Mapa GeoAgro e camada de dúvida](docs/imagens/mapa-sentinel2.jpg)
+![Mapa próprio e camada de dúvida](docs/imagens/mapa-sentinel2.jpg)
 
 ### Na ficha do imóvel
 

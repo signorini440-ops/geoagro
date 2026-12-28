@@ -42,7 +42,7 @@ async function fazer(url, dados){
     if (url) await chamar(url, dados);
     await carregar();
   } catch {
-    $('recado').innerHTML = '<span class="erro">O programa não respondeu e a resposta pode não ter sido salva. Veja se a janela do GeoAgro continua aberta e recarregue a página.</span>';
+    $('recado').innerHTML = '<span class="erro">O programa não respondeu e a resposta pode não ter sido salva. Veja se a janela da Ficha Rural continua aberta e recarregue a página.</span>';
   }
   travar(false);
 }

@@ -56,10 +56,10 @@ def montar(corpo: str, area: str = "imovel", titulo: str = "", largo: bool = Fal
     return (
         '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8">'
         f'<meta name="viewport" content="width=device-width,initial-scale=1">{sem_js}'
-        f'<title>{html.escape(titulo + " – " if titulo else "")}GeoAgro</title>'
+        f'<title>{html.escape(titulo + " – " if titulo else "")}Ficha Rural</title>'
         f'<link rel="stylesheet" href="{_versao("leaflet.css")}"><link rel="stylesheet" href="{_versao("app.css")}"></head>'
         f'<body class="{classes}"{dados}><div class="raiz">'
-        f'<nav class="trilho" aria-label="Áreas"><a class="marca" href="/">GeoAgro</a>{nav}</nav>'
+        f'<nav class="trilho" aria-label="Áreas"><a class="marca" href="/">Ficha Rural</a>{nav}</nav>'
         f'<main><div id="mapa"></div>{"" if busca is None else _busca(busca)}'
         f'<section class="painel{" largo" if largo else ""}" id="painel">'
         '<button type="button" class="recolher pequeno" id="recolher" aria-expanded="true" aria-controls="conteudo">Recolher</button>'

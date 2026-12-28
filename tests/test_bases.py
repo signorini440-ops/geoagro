@@ -154,7 +154,7 @@ def test_perguntas_explica_banco_que_falta():
 
 
 def test_perguntas_da_regiao_contam_todos_os_mapas():
-    """Com um mapa a mais no banco (o mapa GeoAgro), as perguntas que exigem 'todos os mapas' não podem ficar vazias."""
+    """Com um mapa a mais no banco (o mapa próprio), as perguntas que exigem 'todos os mapas' não podem ficar vazias."""
     import sqlite3
     from geoagro import perguntas, regiao
     con = sqlite3.connect(":memory:")

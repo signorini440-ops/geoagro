@@ -1,7 +1,7 @@
 @echo off
 chcp 65001 >nul
 cd /d "%~dp0"
-echo Instalando a GeoAgro (pode levar alguns minutos)...
+echo Instalando a Ficha Rural (pode levar alguns minutos)...
 where py >nul 2>nul
 if errorlevel 1 (
   echo Python nao encontrado. Instalando o Python...
@@ -19,5 +19,5 @@ if errorlevel 1 (
   exit /b 1
 )
 echo.
-echo Pronto! Para usar, de dois cliques em "abrir GeoAgro.bat".
+echo Pronto! Para usar, de dois cliques em "abrir Ficha Rural.bat".
 pause

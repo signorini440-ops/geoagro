@@ -237,7 +237,7 @@ def _abrir() -> sqlite3.Connection:
         return conectar()
     except sqlite3.Error:
         raise ValueError(f"Não deu para abrir o banco do estudo ({estudo.arquivo()}). "
-                         "Confira se o arquivo estudo.sqlite está na pasta do GeoAgro.") from None
+                         "Confira se o arquivo estudo.sqlite está na pasta da Ficha Rural.") from None
 
 
 def _copia_prodes() -> str | None:

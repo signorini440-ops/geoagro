@@ -58,7 +58,7 @@ O "acerto simples", sem peso, aparece no site como comparação. Ele subestima o
 | Mapa | Acerto geral | Contra o MapBiomas | Quando diz mata, é mata | Da mata que existe, mostra | Plantação chamada de mata |
 |---|---|---|---|---|---|
 | Altura das árvores (Meta/WRI, 5 m) | 94,3 ± 2,6 | +1,5 ± 1,3 | 81 ± 9 | 58 ± 15 | 13 de 40 |
-| Mapa GeoAgro (Sentinel-2 2025) | 93,4 ± 2,7 | +0,6 ± 1,4 | 76 ± 10 | 52 ± 15 | 15 de 40 |
+| Mapa próprio (Sentinel-2 2025) | 93,4 ± 2,7 | +0,6 ± 1,4 | 76 ± 10 | 52 ± 15 | 15 de 40 |
 | Esri Land Cover 2024 | 93,2 ± 2,7 | +0,4 ± 1,7 | 66 ± 10 | 69 ± 17 | 20 de 40 |
 | Hansen (UMD) 2024 | 93,1 ± 2,7 | +0,4 ± 1,4 | 74 ± 11 | 52 ± 14 | 8 de 40 |
 | MapBiomas 2025 | 92,8 ± 2,7 | referência | 68 ± 10 | 55 ± 14 | 11 de 40 |

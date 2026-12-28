@@ -1,10 +1,10 @@
-# GeoAgro
+# Ficha Rural
 
 Geoprocessing tool for rural properties in western São Paulo state, Brazil. Given a property's CAR code (Brazil's rural environmental registry), it combines public datasets (CAR, PRODES, MapBiomas, Ibama, Sentinel-2) and produces a property report in PDF. The project includes an accuracy assessment of native vegetation maps based on 320 points checked on satellite imagery.
 
 [Versão em português](README.md)
 
-![GeoAgro web app with a CAR property selected](docs/imagens/site-imovel.jpg)
+![Ficha Rural web app with a CAR property selected](docs/imagens/site-imovel.jpg)
 
 ## What it does
 
@@ -27,7 +27,7 @@ Results on 296 points (4 labeled "unsure"):
 | Map | Overall accuracy | User's accuracy (forest) | Producer's accuracy (forest) |
 |---|---|---|---|
 | Canopy height (Meta/WRI) | 94% ± 3 | 81% ± 9 | 58% ± 15 |
-| GeoAgro map (Sentinel-2 2025) | 93% ± 3 | 76% ± 10 | 52% ± 15 |
+| Own map (Sentinel-2 2025) | 93% ± 3 | 76% ± 10 | 52% ± 15 |
 | Esri Land Cover 2024 | 93% ± 3 | 66% ± 10 | 69% ± 17 |
 | Hansen (UMD) 2024 | 93% ± 3 | 74% ± 11 | 52% ± 14 |
 | MapBiomas 2025 | 93% ± 3 | 68% ± 10 | 55% ± 14 |

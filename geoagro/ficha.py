@@ -252,7 +252,7 @@ def _cabecalho(fig, r: Resultado, pagina, total=2):
     fig.text(0.06, 0.965, "FICHA DO IMÓVEL RURAL", fontsize=15, weight="bold")
     fig.text(0.94, 0.965, f"pág. {pagina}/{total}", fontsize=8, ha="right", color=CINZA)
     fig.text(0.06, 0.945, f"CAR {r.cod_imovel}", fontsize=8.5, family="monospace")
-    fig.text(0.06, 0.93, f"{r.municipio}/{r.uf} · gerada em {r.gerado_em} · GeoAgro v{VERSAO}",
+    fig.text(0.06, 0.93, f"{r.municipio}/{r.uf} · gerada em {r.gerado_em} · Ficha Rural v{VERSAO}",
              fontsize=8, color=CINZA)
 
 
@@ -599,7 +599,7 @@ def _pagina_margem(pdf, r: Resultado, total, pagina):
             y -= 0.0145
         y -= 0.008
     fonte = ("Contas: estimativa por estratos (Olofsson e outros, 2014). Mapas: MapBiomas, ESA WorldCover, "
-             "Esri/Impact Observatory, Hansen/UMD, Meta/WRI, Inventário Florestal SP e o mapa do GeoAgro (contém dados "
+             "Esri/Impact Observatory, Hansen/UMD, Meta/WRI, Inventário Florestal SP e o mapa próprio da Ficha Rural (contém dados "
              "Copernicus Sentinel-2 2025).")
     for i, ln in enumerate(textwrap.wrap(fonte, 140)):
         fig.text(0.06, 0.04 - i * 0.012, ln, fontsize=6.5, color=CINZA)

@@ -1,4 +1,4 @@
-"""Mapa de mata do GeoAgro, feito com imagens Sentinel-2 de 2025 e os pontos marcados.
+"""Mapa de mata próprio da Ficha Rural, feito com imagens Sentinel-2 de 2025 e os pontos marcados.
 
 Passos (`python -m geoagro.mapa_s2 <passo>`):
 

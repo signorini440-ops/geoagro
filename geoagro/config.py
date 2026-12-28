@@ -1,6 +1,6 @@
-"""Dados do escritório que usa o GeoAgro (consultoria e responsável técnico).
+"""Dados do escritório que usa a Ficha Rural (consultoria e responsável técnico).
 
-Vão no cabeçalho e na assinatura do rascunho do PRADA. Em branco = só GeoAgro.
+Vão no cabeçalho e na assinatura do rascunho do PRADA. Em branco = só Ficha Rural.
 Arquivo: GEOAGRO_CONFIG (padrão: ao lado da pasta do cache do CAR, config.json).
 """
 from __future__ import annotations

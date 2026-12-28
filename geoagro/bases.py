@@ -1,4 +1,4 @@
-"""Mapas de mata que o GeoAgro compara: o que cada um é, a regra de "mata" de cada um, a cópia regional guardada
+"""Mapas de mata que a Ficha Rural compara: o que cada um é, a regra de "mata" de cada um, a cópia regional guardada
 neste computador e os ladrilhos (quadros de 256 x 256) que o site desenha por cima da imagem de satélite.
 
 Cada base vira uma cópia regional em GeoTIFF (`python -m geoagro.bases preparar`), com 1 = mata, 0 = não é mata e
@@ -83,9 +83,9 @@ BASES = [
          "Toda vegetação nativa mapeada: floresta estacional, cerradão e cerrado (savana), campo cerrado e várzea.",
          "#F1F4F0", "dado público do Estado (licença não informada no DataGEO)",
          "https://datageo.ambiente.sp.gov.br"),
-    Base("geoagro_s2_2025", "Mapa GeoAgro (Sentinel-2 2025)", "GeoAgro: feito aqui com os pontos marcados no estudo",
+    Base("geoagro_s2_2025", "Mapa próprio (Sentinel-2 2025)", "Ficha Rural: feito aqui com os pontos marcados no estudo",
          "2025", "20 m",
-         "Mapa do GeoAgro, treinado com os pontos marcados no estudo. Usa imagens da seca e da chuva de 2025 para "
+         "Mapa da Ficha Rural, treinado com os pontos marcados no estudo. Usa imagens da seca e da chuva de 2025 para "
          "separar mata nativa de plantação.",
          "Aprendeu com só 296 pontos. A nota dele vem de um teste às cegas (cada ponto foi julgado por um modelo que "
          "não o viu), mas onde a região é diferente dos pontos ele pode errar mais. Veja o mapa de dúvida. Só cobre os imóveis do "
@@ -93,8 +93,8 @@ BASES = [
          "Chance de ser mata (mata formada ou em recuperação) de 50% ou mais.",
          "#00E5FF", "CC-BY 4.0 (imagens Copernicus Sentinel-2, ESA)", "https://github.com/signorini440-ops/geoagro",
          extra={"proprio": True}),
-    Base("duvida_s2_2025", "Dúvida do mapa GeoAgro", "GeoAgro: o mesmo modelo do mapa GeoAgro", "2025", "20 m",
-         "Mostra onde o mapa GeoAgro está em dúvida, para conferir primeiro esses lugares.",
+    Base("duvida_s2_2025", "Dúvida do mapa próprio", "Ficha Rural: o mesmo modelo do mapa próprio", "2025", "20 m",
+         "Mostra onde o mapa próprio está em dúvida, para conferir primeiro esses lugares.",
          "Não é um mapa de mata: pinta só onde a chance de mata ficou entre 25% e 75%.",
          "Chance de mata entre 25% e 75% (o modelo não tem certeza).",
          "#FF7A29", "CC-BY 4.0 (imagens Copernicus Sentinel-2, ESA)", "https://github.com/signorini440-ops/geoagro",
@@ -457,7 +457,7 @@ PREPARAR = {"worldcover_2021": preparar_worldcover, "io_lulc_2024": preparar_io,
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="Bases de mata do GeoAgro.")
+    ap = argparse.ArgumentParser(description="Bases de mata da Ficha Rural.")
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("preparar", help="baixa as cópias regionais (pode levar meia hora)")
     p.add_argument("bases", nargs="*", help=f"padrão: todas ({', '.join(PREPARAR)})")

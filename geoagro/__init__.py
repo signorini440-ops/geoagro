@@ -1,4 +1,4 @@
-"""GeoAgro: fichas de imóveis rurais a partir de dados públicos."""
+"""Ficha Rural: fichas de imóveis rurais a partir de dados públicos."""
 import os
 
 # Pasta dos dados locais (cópias do CAR e do PRODES, MapBiomas, bancos do estudo). Padrão: `dados/` ao lado do

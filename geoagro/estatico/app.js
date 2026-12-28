@@ -134,7 +134,7 @@ async function pedir(url){
   if (!r.ok) throw new Error(d.erro || 'Não deu certo.');
   return d.imoveis;
 }
-const DESLIGADO = 'O programa não respondeu. Veja se a janela do GeoAgro continua aberta.';
+const DESLIGADO = 'O programa não respondeu. Veja se a janela da Ficha Rural continua aberta.';
 function motivo(e){ return e instanceof TypeError ? DESLIGADO : e.message; }
 
 function mexido(){      // há texto digitado e ainda não enviado no painel?

@@ -1,6 +1,6 @@
 # Só para remontar os dados do estudo (o site e a ficha não precisam):
 #   banco da região:  python -m geoagro.regiao
-#   mapa GeoAgro:     python -m geoagro.mapa_s2 tudo
+#   mapa próprio:     python -m geoagro.mapa_s2 tudo
 exactextract>=0.3
 scikit-learn>=1.5
 pystac-client>=0.8

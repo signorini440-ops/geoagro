@@ -87,7 +87,7 @@ def gerar(r, d, extras, caminho: str):
         cab = sec.header.paragraphs[0]
         cab.text = cfg["consultoria"] + (f" · {cfg['contato']}" if cfg["contato"] else "")
     doc.add_heading("Projeto de Recomposição de Áreas Degradadas e Alteradas (PRADA)", level=1)
-    doc.add_paragraph().add_run("RASCUNHO gerado automaticamente pela GeoAgro a partir de bases públicas. "
+    doc.add_paragraph().add_run("RASCUNHO gerado automaticamente pela Ficha Rural a partir de bases públicas. "
                                 "Deve ser conferido em campo, completado e assinado pelo responsável técnico.").italic = True
 
     doc.add_heading("1. Identificação do imóvel", level=2)

@@ -193,7 +193,7 @@ def texto(rel: dict) -> str:
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="Monitor de carteira do GeoAgro")
+    ap = argparse.ArgumentParser(description="Monitor de carteira da Ficha Rural")
     ap.add_argument("--incluir", metavar="CAR")
     ap.add_argument("--nome", default="")
     ap.add_argument("--remover", metavar="CAR")
