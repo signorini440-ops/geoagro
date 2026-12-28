@@ -297,3 +297,26 @@ def test_resumo_da_ficha_na_tela(tmp_path):
     assert municipio == "Piquerobi" and "1.234,50 ha" in linhas and "0,00 ha" in linhas
     assert "Reserva legal" not in linhas and "Embargo &lt;b&gt;" in linhas
     assert web._resumo(str(tmp_path / "nao-existe.json")) == ("", "")
+
+
+def test_entradas_estranhas_nao_derrubam(tmp_path, monkeypatch):
+    """Ponto com nan, tamanho inválido e nome de site de fora: resposta clara, sem cortar a conexão."""
+    import http.client
+    monkeypatch.setenv("GEOAGRO_ESTUDO", str(tmp_path / "e.sqlite"))
+    srv = web.criar_servidor(0, str(tmp_path))
+    porta = srv.server_address[1]
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        def pedir(metodo, rota, cab=None, corpo=None):
+            c = http.client.HTTPConnection("127.0.0.1", porta, timeout=10)
+            c.request(metodo, rota, body=corpo, headers=cab or {})
+            r = c.getresponse()
+            r.read()
+            return r.status
+        assert pedir("GET", "/mapa/ponto?lon=nan&lat=inf") == 400
+        assert pedir("GET", "/mapa/ponto?lon=-51.4&lat=-95") == 400
+        assert pedir("POST", "/carteira/incluir", {"Content-Length": "abc"}) == 400
+        assert pedir("GET", "/", {"Host": "site-de-fora.com"}) == 403
+        assert pedir("GET", "/", {"Host": "localhost:8000"}) == 200
+    finally:
+        srv.shutdown()

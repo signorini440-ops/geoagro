@@ -257,6 +257,23 @@ def so_select(sql: str) -> str:
     return s
 
 
+_FALTA = {"regiao": "o banco da região (regiao.sqlite, ao lado do estudo.sqlite; monte com: python -m geoagro.regiao)",
+          "car": "a cópia dos CARs da região (python -m geoagro.copias --so car)",
+          "prodes": "a cópia do PRODES da região (python -m geoagro.copias)"}
+
+
+def _explicar(erro: str) -> str:
+    """Erro do SQLite em frase simples."""
+    if "interrupted" in erro:
+        return f"A consulta passou de {LIMITE_SEGUNDOS} segundos e foi parada."
+    if "not authorized" in erro:
+        return "Esse comando não é permitido aqui: só leitura."
+    m = re.search(r"no such table: (\w+)\.", erro)
+    if m and m.group(1) in _FALTA:
+        return f"Esta pergunta usa {_FALTA[m.group(1)]}, que não está neste computador."
+    return f"O banco não entendeu: {erro}"
+
+
 def executar(sql: str) -> dict:
     """Roda a consulta e devolve colunas, linhas (até LIMITE_LINHAS) e o tempo."""
     s = so_select(sql)
@@ -267,14 +284,8 @@ def executar(sql: str) -> dict:
         cur = con.execute(s)
         colunas = [d[0] for d in cur.description or []]
         linhas = cur.fetchmany(LIMITE_LINHAS + 1)
-    except sqlite3.OperationalError as e:
-        if "interrupted" in str(e):
-            raise ValueError(f"A consulta passou de {LIMITE_SEGUNDOS} segundos e foi parada.") from None
-        if "not authorized" in str(e):
-            raise ValueError("Esse comando não é permitido aqui: só leitura.") from None
-        raise ValueError(f"O banco não entendeu: {e}") from None
     except sqlite3.DatabaseError as e:
-        raise ValueError(f"O banco não entendeu: {e}") from None
+        raise ValueError(_explicar(str(e))) from None
     finally:
         con.close()
     return {"colunas": colunas, "linhas": linhas[:LIMITE_LINHAS], "cortado": len(linhas) > LIMITE_LINHAS,

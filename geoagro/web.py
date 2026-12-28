@@ -460,6 +460,8 @@ def criar_servidor(porta: int, pasta: str, gerar=None, host: str = "127.0.0.1", 
                     return js(mapa.municipios())
                 if rota == "/mapa/ponto":
                     lon, lat = float((q.get("lon") or [""])[0]), float((q.get("lat") or [""])[0])
+                    if not (-180 <= lon <= 180 and -90 <= lat <= 90):   # também recusa nan e inf
+                        raise ValueError
                     r = mapa.no_ponto(lon, lat)
                     return js(sem, 503) if r is None else js({"imoveis": r})
                 if rota == "/mapa/imovel":
@@ -476,13 +478,45 @@ def criar_servidor(porta: int, pasta: str, gerar=None, host: str = "127.0.0.1", 
             except ValueError:
                 return js({"erro": "Ponto inválido."}, 400)
 
+        def _host_ok(self):
+            """Só atende pelo endereço do próprio PC: um site de fora que aponte o nome dele para cá
+            (DNS rebinding) não consegue ler as páginas. Com --host 0.0.0.0 (rede), qualquer nome vale."""
+            if host not in ("127.0.0.1", "localhost", "::1"):
+                return True
+            nome = (self.headers.get("Host") or "").rsplit(":", 1)[0].strip("[]").lower()
+            return nome in ("127.0.0.1", "localhost", "::1", "")
+
+        def _seguro(self, fazer):
+            if not self._host_ok():
+                return self._enviar(_aviso("Pedido recusado."), status=403)
+            try:
+                return fazer()
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            except Exception:  # noqa: BLE001 — uma página com defeito mostra aviso em vez de cortar a conexão
+                import traceback
+                traceback.print_exc()
+                try:
+                    self._enviar(_aviso("Algo deu errado nesta página. Tente de novo; se continuar, avise."), status=500)
+                except OSError:
+                    pass
+
         def do_POST(self):  # noqa: N802
+            return self._seguro(self._post)
+
+        def do_GET(self):  # noqa: N802
+            return self._seguro(self._get)
+
+        def _post(self):
             u = urlparse(self.path)
             origem = self.headers.get("Origin") or self.headers.get("Referer") or ""
             host = self.headers.get("Host") or ""
             if origem and urlparse(origem).netloc != host:   # só aceita formulário da própria página
                 return self._enviar(_aviso('Pedido recusado.'), status=403)
-            n = min(int(self.headers.get("Content-Length") or 0), 10_000)
+            try:
+                n = max(0, min(int(self.headers.get("Content-Length") or 0), 10_000))
+            except ValueError:
+                return self._enviar(_aviso("Pedido inválido."), status=400)
             q = parse_qs(self.rfile.read(n).decode("utf-8", "replace"))
             car = (q.get("car") or [""])[0]
             msg = ""
@@ -536,7 +570,7 @@ def criar_servidor(porta: int, pasta: str, gerar=None, host: str = "127.0.0.1", 
                 return self._enviar(_carteira(msg), status=200 if "ok" in msg or "já" in msg else 400)
             return self._enviar(b"", status=303, extra={"Location": "/carteira"})
 
-        def do_GET(self):  # noqa: N802
+        def _get(self):
             u = urlparse(self.path)
             q = parse_qs(u.query)
             if u.path in ("/", "/mapa"):

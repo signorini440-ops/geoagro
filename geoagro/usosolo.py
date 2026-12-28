@@ -128,7 +128,7 @@ def analisar(geom_4326, ano_antes=2008, diretorio=None) -> dict | None:
                 break
     if len(lidos) < 2:
         return None
-    (tif_a, a, dentro, px_ha, transf, crs), (_, b, *_resto) = lidos[ano_antes], lidos[ano_depois]
+    (tif_a, a, dentro, px_ha, transf, crs), (_, b, *_) = lidos[ano_antes], lidos[ano_depois]
     if a.shape != b.shape:
         return None
     nomes = nomes_classes(tif_a)

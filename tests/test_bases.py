@@ -145,3 +145,9 @@ def test_toda_pergunta_pronta_esta_em_um_grupo():
 def test_perguntas_sem_banco_avisam_em_vez_de_quebrar(tmp_path, monkeypatch):
     monkeypatch.setenv("GEOAGRO_ESTUDO", str(tmp_path / "nao_existe" / "e.sqlite"))
     assert "Não deu para abrir o banco" in perguntas.pagina("concordancia")
+
+
+def test_perguntas_explica_banco_que_falta():
+    from geoagro import perguntas
+    assert "banco da região" in perguntas._explicar("no such table: regiao.municipios")
+    assert "só leitura" in perguntas._explicar("not authorized")
