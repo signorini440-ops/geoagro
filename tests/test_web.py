@@ -235,8 +235,9 @@ def _servidor(tmp_path, gerar=_falso_gerar):
     return srv, f"http://127.0.0.1:{srv.server_address[1]}"
 
 
-def test_cinco_areas_e_arquivos_da_tela(tmp_path):
+def test_cinco_areas_e_arquivos_da_tela(tmp_path, monkeypatch):
     import re
+    monkeypatch.setenv("GEOAGRO_ESTUDO", str(tmp_path / "e.sqlite"))
     srv, base = _servidor(tmp_path)
     try:
         for url in ("/", "/mapa", "/mapas", "/perguntas", "/lote"):

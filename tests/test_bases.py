@@ -140,3 +140,8 @@ def test_mata_por_imovel_e_municipio_sem_contar_sobreposicao(tmp_path, monkeypat
 def test_toda_pergunta_pronta_esta_em_um_grupo():
     nos_grupos = [k for _, ks in perguntas.GRUPOS for k in ks]
     assert sorted(nos_grupos) == sorted(perguntas.POR_CHAVE) and len(nos_grupos) == len(set(nos_grupos))
+
+
+def test_perguntas_sem_banco_avisam_em_vez_de_quebrar(tmp_path, monkeypatch):
+    monkeypatch.setenv("GEOAGRO_ESTUDO", str(tmp_path / "nao_existe" / "e.sqlite"))
+    assert "Não deu para abrir o banco" in perguntas.pagina("concordancia")

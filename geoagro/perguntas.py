@@ -231,6 +231,14 @@ def conectar() -> sqlite3.Connection:
     return con
 
 
+def _abrir() -> sqlite3.Connection:
+    try:
+        return conectar()
+    except sqlite3.Error:
+        raise ValueError(f"Não deu para abrir o banco do estudo ({estudo.arquivo()}). "
+                         "Confira se o arquivo estudo.sqlite está na pasta do GeoAgro.") from None
+
+
 def _copia_prodes() -> str | None:
     f = getattr(fontes, "_copia_prodes", None)
     return f() if callable(f) else None
@@ -252,7 +260,7 @@ def so_select(sql: str) -> str:
 def executar(sql: str) -> dict:
     """Roda a consulta e devolve colunas, linhas (até LIMITE_LINHAS) e o tempo."""
     s = so_select(sql)
-    con = conectar()
+    con = _abrir()
     inicio = time.monotonic()
     con.set_progress_handler(lambda: int(time.monotonic() - inicio > LIMITE_SEGUNDOS), 10000)
     try:
@@ -346,7 +354,7 @@ def csv_bytes(sql: str) -> bytes:
     import csv
     import io
     s = so_select(sql)
-    con = conectar()
+    con = _abrir()
     inicio = time.monotonic()
     con.set_progress_handler(lambda: int(time.monotonic() - inicio > 3 * LIMITE_SEGUNDOS), 10000)
     try:
