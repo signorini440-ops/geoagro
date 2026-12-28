@@ -221,5 +221,76 @@ def test_mapa_acha_o_car_no_ponto(tmp_path, monkeypatch):
         assert json.loads(_get(base + "/mapa/limites?bbox=-55,-25,-50,-20")[1])["muitos"] is True
         assert json.loads(_get(base + "/mapa/municipios")[1]) == []  # menos de 5 imóveis: fora do menu
         assert _get(base + "/mapa/ponto?lon=abc&lat=1")[0] == 400
+        assert _get(base + "/mapa/imovel?car=abc")[0] == 400
+        r = json.loads(_get(base + "/mapa/imovel?car=sp-3541406-mapa0002")[1])
+        assert [i["car"] for i in r["imoveis"]] == ["SP-3541406-MAPA0002"]
+        assert json.loads(_get(base + "/mapa/imovel?car=SP-3541406-NADA0001")[1])["imoveis"] == []
     finally:
         srv.shutdown()
+
+
+def _servidor(tmp_path, gerar=_falso_gerar):
+    srv = web.criar_servidor(0, str(tmp_path), gerar=gerar)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv, f"http://127.0.0.1:{srv.server_address[1]}"
+
+
+def test_cinco_areas_e_arquivos_da_tela(tmp_path):
+    import re
+    srv, base = _servidor(tmp_path)
+    try:
+        for url in ("/", "/mapa", "/mapas", "/perguntas", "/lote"):
+            s, corpo = _get(base + url)
+            texto = corpo.decode()
+            assert s == 200 and texto.count('class="area"') == 5 and texto.count("aria-current=page") == 1
+            for arq in re.findall(r'(?:src|href)="(/estatico/[^"]+)"', texto):
+                assert _get(base + arq)[0] == 200, arq
+        for peso in (400, 500, 600):
+            assert _get(base + f"/estatico/barlow-{peso}.woff2")[1][:4] == b"wOF2"
+        texto = _get(base + "/perguntas")[1].decode()
+        assert "em breve" in texto
+        texto = _get(base + "/mapas")[1].decode()
+        assert "WorldCover" in texto and "Inventário Florestal de SP" in texto
+        assert texto.count("<input type=\"radio\"") == 2     # só liga o que já existe
+        assert _get(base + "/estatico/..%2Fweb.py")[0] == 404
+    finally:
+        srv.shutdown()
+
+
+def test_lote_nao_repete_falha_sozinho(tmp_path):
+    cod, vezes = "SP-3541406-FA1AFA1AFA1A", []
+
+    def falha(c, pdf, js):
+        vezes.append(c)
+        raise RuntimeError("servidor fora")
+
+    srv, base = _servidor(tmp_path, falha)
+    try:
+        def esperar():
+            for _ in range(50):
+                texto = _get(base + f"/lote?cars={cod}")[1].decode()
+                if "não deu certo" in texto:
+                    return texto
+                time.sleep(0.05)
+            raise AssertionError("a lista não terminou")
+        texto = esperar()
+        assert "Tentar de novo os que falharam" in texto and 'data-atualizar' not in texto
+        esperar()
+        assert len(vezes) == 1
+        _get(base + f"/lote?cars={cod}&de_novo=1")
+        esperar()
+        assert len(vezes) == 2
+    finally:
+        srv.shutdown()
+
+
+def test_resumo_da_ficha_na_tela(tmp_path):
+    import json
+    arq = tmp_path / "x.json"
+    arq.write_text(json.dumps({
+        "municipio": "Piquerobi", "uso_solo": {"ano_depois": 2025, "conversao": {"nativa_depois_ha": 1234.5}},
+        "prada": {"app_recompor_ha": 0.0}, "checagens": [{"nome": "Embargo <b>", "encontrados": 1}]}), encoding="utf-8")
+    municipio, linhas = web._resumo(str(arq))
+    assert municipio == "Piquerobi" and "1.234,50 ha" in linhas and "0,00 ha" in linhas
+    assert "Reserva legal" not in linhas and "Embargo &lt;b&gt;" in linhas
+    assert web._resumo(str(tmp_path / "nao-existe.json")) == ("", "")
