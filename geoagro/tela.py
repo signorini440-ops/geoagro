@@ -20,7 +20,7 @@ _ICONES = {
 }
 # (chave, nome, endereço, pronta?)
 AREAS = [("imovel", "Imóvel", "/", True), ("mapas", "Mapas", "/mapas", True), ("marcar", "Marcar", "/estudo", True),
-         ("notas", "Notas", "/estudo/resultado", True), ("perguntas", "Perguntas", "/perguntas", False)]
+         ("notas", "Notas", "/estudo/resultado", True), ("perguntas", "Perguntas", "/perguntas", True)]
 
 
 def icone(nome: str) -> str:
@@ -78,43 +78,50 @@ _NO_MAPA = [
 _LIMITES = ("limites", "Limites dos imóveis", "CAR (SICAR)", "cópia guardada neste computador", "divisa declarada",
             "Ver a divisa de cada imóvel e clicar para abrir.",
             "É o que o dono declarou, e pode se sobrepor ao vizinho. Aparece só com o mapa bem de perto.")
-_FUTUROS = [
-    ("MapBiomas", "Rede MapBiomas", "1985 a 2025", "30 m", "Ver o uso da terra ano a ano. Já entra nas contas da ficha.",
-     "Pode perder faixas estreitas de mata, como beira de rio."),
-    ("WorldCover", "Agência Espacial Europeia", "2021", "10 m", "Ver árvores com mais detalhe.",
-     "Não separa mata de eucalipto."),
-    ("Altura das árvores", "Meta e WRI", "vários anos", "1 m", "Ver onde há árvore alta.",
-     "Mostra altura, não diz se a mata é nativa."),
-    ("Inventário Florestal de SP", "Governo de SP", "2020", "a confirmar", "Mapa oficial da vegetação nativa do Estado.",
-     "Só cobre São Paulo."),
-    ("Perda de árvores (Hansen)", "Universidade de Maryland", "2001 a 2024", "30 m", "Ver o ano em que a árvore sumiu.",
-     "Conta corte de eucalipto como perda."),
-    ("Dynamic World", "Google e WRI", "desde 2015", "10 m", "Ver mudanças recentes.", "Pode variar de uma data para outra."),
-    ("Nosso mapa", "GeoAgro", "depois dos pontos marcados", "10 m", "Mata aprendida com os seus pontos, com mapa de confiança.",
-     "Só vai valer para o Oeste Paulista."),
-]
-
-
 def _detalhe(fonte, ano, det, serve, limite) -> str:
     return (f'<p class="fraco">Fonte: {fonte}. Ano: {ano}. Detalhe: {det}.</p>'
             f"<p>{serve} <span class=\"fraco\">{limite}</span></p>")
 
 
+def _base_html(s: dict) -> str:
+    from html import escape as e
+    b = s["base"]
+    marca = (f'<input type="checkbox" data-base="{b.chave}"{"" if s["pronta"] else " disabled"}>'
+             f'<span class="cor" style="background:{b.cor}"></span>{e(b.nome)}')
+    aviso = "" if s["pronta"] else f'<p><span class="selo">fora do mapa</span> {e(s["motivo"])}</p>'
+    return (f'<div class="base"><label>{marca}</label>{aviso}'
+            f'<p class="fraco">Fonte: {e(b.fonte)}. Ano: {e(b.ano)}. Detalhe: {e(b.detalhe)}.</p>'
+            f"<p>{e(b.serve)}</p><details><summary>Mais sobre este mapa</summary>"
+            f"<p><b>Conta como mata:</b> {e(b.regra)}</p><p><b>Limite:</b> {e(b.limite)}</p>"
+            f'<p class="fraco">Licença: {e(b.licenca)}. <a href="{e(b.link)}" target="_blank" rel="noopener">Página da base</a></p>'
+            "</details></div>")
+
+
 def mapas_html() -> str:
+    from . import bases
     fundo = "".join(f'<div class="base"><label><input type="radio" name="fundo" value="{k}"'
                     f'{" checked" if k == "satelite" else ""}>{nome}</label>{_detalhe(*d)}</div>'
                     for k, nome, *d in _NO_MAPA)
     k, nome, *d = _LIMITES
     lim = f'<div class="base"><label><input type="checkbox" id="{k}" checked>{nome}</label>{_detalhe(*d)}</div>'
-    fut = "".join(f'<div class="base"><h3>{n}</h3>{_detalhe(*d)}</div>' for n, *d in _FUTUROS)
+    sit = bases.situacao()
+    prontas = [s["base"] for s in sit if s["pronta"]]
+    opcoes = lambda sel: "".join(f'<option value="{b.chave}"{" selected" if b.chave == sel else ""}>{html.escape(b.nome)}</option>'  # noqa: E731
+                                 for b in prontas)
+    comparar = ("" if len(prontas) < 2 else
+                '<h2>Comparar dois mapas</h2><p>Mostra onde os dois concordam e onde só um vê mata.</p>'
+                f'<label for="cmp-a">Primeiro mapa</label><select id="cmp-a">{opcoes(prontas[0].chave)}</select>'
+                f'<label for="cmp-b">Segundo mapa</label><select id="cmp-b">{opcoes(prontas[1].chave)}</select>'
+                '<div class="acoes"><button type="button" class="principal" id="cmp-ligar">Comparar no mapa</button>'
+                '<button type="button" id="cmp-parar" hidden>Parar de comparar</button></div>'
+                '<div id="cmp-legenda" hidden></div>')
     return (f"<h1>Mapas</h1><p>Escolha o que aparece no mapa.</p>{fundo}{lim}"
-            '<h2>Mapas de mata</h2><p><span class="selo">em breve</span> Ainda não dá para ligar. '
-            f"São estes que vão entrar, para você comparar um com o outro.</p>{fut}")
-
-
-PERGUNTAS = ('<h1>Perguntas ao banco de dados</h1><p><span class="selo">em breve</span></p>'
-             "<p>Aqui você vai escolher uma pergunta pronta ou escrever a sua, e ver a resposta em tabela com o SQL usado.</p>"
-             '<p class="fraco">Exemplo de pergunta: em quais municípios há mais imóveis com desmatamento depois de 2008?</p>')
+            "<h2>Mapas de mata</h2><p>Ligue um ou mais. Cada um pinta na sua cor o que ele chama de mata.</p>"
+            '<p id="aproxime" class="fraco" hidden>Aproxime o mapa para ver os mapas de mata.</p>'
+            '<label for="opaco">Força da cor</label><input type="range" id="opaco" min="20" max="100" value="80">'
+            f"{''.join(_base_html(s) for s in sit)}{comparar}"
+            '<p class="fraco">Todos cobrem o Oeste Paulista (a mesma região das cópias do CAR). '
+            "Os mapas ficam guardados neste computador.</p>")
 
 
 # ------------------------------------------------------------------ área Marcar

@@ -292,15 +292,16 @@ def _imoveis(linhas):
 
 # ------------------------------------------------------------------ outros mapas
 
+# Regra de "mata" de cada mapa no quadrado de 30 m do ponto (o nome e a descrição de cada base ficam em bases.py).
 MAPAS = {
-    "mapbiomas_2025": "MapBiomas 2025, 30 m: formações naturais",
-    "worldcover_2021": "ESA WorldCover 2021, 10 m: cobertura de árvores (metade ou mais do quadrado)",
-    "hansen_2024": "Hansen/UMD Global Forest Change, 30 m: copa ≥ 30% em 2000 e sem perda até 2024",
-    "altura_meta": "Meta/WRI altura das árvores, 1 m: altura mediana ≥ 3 m no quadrado",
+    "mapbiomas_2025": "classe do pixel é formação natural",
+    "worldcover_2021": "metade ou mais do quadrado na classe árvores",
+    "io_lulc_2024": "metade ou mais do quadrado na classe árvores",
+    "hansen_2024": "copa ≥ 30% em 2000 e sem perda até 2024 no pixel",
+    "altura_meta": "altura mediana ≥ 3 m no quadrado",
+    "inventario_sp_2020": "metade ou mais do quadrado dentro de polígono de vegetação nativa",
 }
-WORLDCOVER = "https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/ESA_WorldCover_10m_2021_v200_{t}_Map.tif"
-HANSEN = "https://storage.googleapis.com/earthenginepartners-hansen/GFC-2024-v1.12/Hansen_GFC-2024-v1.12_{c}_20S_060W.tif"
-META = "https://dataforgood-fb-data.s3.amazonaws.com/forests/v1/alsgedi_global_v6_float"
+from .bases import HANSEN, IO_LULC, META, WORLDCOVER  # noqa: E402
 MEIO_PX = 0.00026949458523585647 / 2   # meio pixel do MapBiomas, em graus
 
 
@@ -338,6 +339,17 @@ def _ler_worldcover(pts):
     return out
 
 
+def _ler_io(pts):
+    import rasterio
+    out = {}
+    with rasterio.open("/vsicurl/" + IO_LULC.format(ano=2024)) as src:
+        for p in pts:
+            a = _janela(src, p["lon"], p["lat"])
+            frac = float((a == 2).mean()) if a.size else 0.0
+            out[p["id"]] = (frac, int(frac >= 0.5))
+    return out
+
+
 def _ler_hansen(pts):
     import rasterio
     with rasterio.open("/vsicurl/" + HANSEN.format(c="treecover2000")) as tc, \
@@ -366,8 +378,25 @@ def _ler_altura(pts):
     return out
 
 
-LEITORES = {"mapbiomas_2025": _ler_mapbiomas, "worldcover_2021": _ler_worldcover,
-            "hansen_2024": _ler_hansen, "altura_meta": _ler_altura}
+def _ler_inventario(pts):
+    """Da cópia regional em 10 m (bases.preparar_inventario). Fora de SP: valor -1, sem dado."""
+    import rasterio
+    from . import bases
+    out = {}
+    with rasterio.open(bases.copia("inventario_sp_2020")) as src:
+        for p in pts:
+            a = _janela(src, p["lon"], p["lat"])
+            a = a[a != bases.SEM_DADO] if a.size else a
+            if not a.size:
+                continue
+            frac = float((a == 1).mean())
+            out[p["id"]] = (frac, int(frac >= 0.5))
+    return out
+
+
+LEITORES = {"mapbiomas_2025": _ler_mapbiomas, "worldcover_2021": _ler_worldcover, "io_lulc_2024": _ler_io,
+            "hansen_2024": _ler_hansen, "altura_meta": _ler_altura,
+            "inventario_sp_2020": _ler_inventario}
 
 
 def cruzar(con, mapas=None, log=print) -> dict:

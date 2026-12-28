@@ -17,7 +17,7 @@ import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, urlparse
 
-from . import config, estudo, ficha, mapa, monitor, tela
+from . import bases, config, estudo, ficha, mapa, monitor, perguntas, tela
 
 CODIGO = re.compile(r"^[A-Z]{2}-\d{7}-[0-9A-Z]{4,40}$")
 MAX_SIMULTANEAS = 2
@@ -139,7 +139,8 @@ def _estudo_html(r: dict, prog: dict) -> str:
     topo = (f"<p>{prog['feitos']} de {prog['total']} pontos marcados. "
             '<a href="/estudo">Continuar marcando</a></p>')
     titulo = "<h1>Estudo: o MapBiomas acerta a mata?</h1>"
-    outros = '<p class="fraco">As notas dos outros mapas entram quando eles forem ligados ao site.</p>'
+    outros = ('<p class="fraco">Os outros mapas já estão na área Mapas. A nota de cada um entra na próxima etapa; '
+              'uma conta simples já aparece em <a href="/perguntas?p=acerto_por_mapa">Perguntas</a>.</p>')
     if not r["pronto"]:
         return f"{titulo}{topo}<p>A nota aparece aqui depois das suas primeiras respostas.</p>{outros}"
     poucos = [e["estrato"] for e in r["estratos"] if (e["pontos"] or 0) < 2]
@@ -389,6 +390,18 @@ def criar_servidor(porta: int, pasta: str, gerar=None, host: str = "127.0.0.1", 
             self.end_headers()
             self.wfile.write(corpo)
 
+        def _camada(self, chave, z, x, y, contra):
+            validas = {b.chave for b in bases.DISPONIVEIS}
+            if chave not in validas or (contra and contra not in validas) or z > 18 or max(x, y) >= 2 ** z:
+                return self._enviar(b"", "text/plain", status=404)
+            try:
+                png = bases.ladrilho_guardado(chave, z, x, y, contra)
+            except Exception as e:  # noqa: BLE001 — um quadro com defeito não derruba o mapa
+                return self._enviar(str(e)[:200].encode(), "text/plain; charset=utf-8", status=500)
+            if png is None:
+                return self._enviar(b"", "text/plain", status=404)
+            return self._enviar(png, "image/png", extra={"Cache-Control": "max-age=3600"})
+
         def _mapa_json(self, rota, q):
             def js(obj, status=200):
                 return self._enviar(json.dumps(obj, ensure_ascii=False).encode(), "application/json", status=status)
@@ -482,7 +495,15 @@ def criar_servidor(porta: int, pasta: str, gerar=None, host: str = "127.0.0.1", 
             if u.path == "/mapas":
                 return self._enviar(tela.montar(tela.mapas_html(), area="mapas", titulo="Mapas"))
             if u.path == "/perguntas":
-                return self._enviar(tela.montar(tela.PERGUNTAS, area="perguntas", titulo="Perguntas"))
+                corpo = perguntas.pagina((q.get("p") or [""])[0], (q.get("sql") or [""])[0])
+                return self._enviar(tela.montar(corpo, area="perguntas", titulo="Perguntas", largo=True))
+            if u.path == "/perguntas.csv":
+                try:
+                    dados = perguntas.csv_bytes((q.get("sql") or [""])[0])
+                except ValueError as e:
+                    return self._enviar(str(e).encode(), "text/plain; charset=utf-8", status=400)
+                return self._enviar(dados, "text/csv; charset=utf-8",
+                                    extra={"Content-Disposition": 'attachment; filename="resposta.csv"'})
             if u.path == "/escritorio":
                 return self._enviar(_escritorio())
             if u.path == "/carteira":
@@ -495,6 +516,9 @@ def criar_servidor(porta: int, pasta: str, gerar=None, host: str = "127.0.0.1", 
                         with open(arq, "rb") as f:
                             return self._enviar(f.read(), TIPOS[os.path.splitext(nome)[1]],
                                                 extra={"Cache-Control": "max-age=86400"})
+            m = re.fullmatch(r"/camada/([a-z0-9_]+)/(\d{1,2})/(\d{1,7})/(\d{1,7})\.png", u.path)
+            if m:
+                return self._camada(m.group(1), *map(int, m.groups()[1:]), (q.get("contra") or [""])[0] or None)
             if u.path == "/estudo":
                 return self._enviar(tela.estudo_html())
             if u.path == "/estudo/proximo":

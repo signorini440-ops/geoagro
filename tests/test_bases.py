@@ -1,0 +1,115 @@
+import io
+import threading
+import urllib.error
+import urllib.request
+
+import numpy as np
+import pytest
+import rasterio
+from PIL import Image
+from rasterio.transform import from_origin
+
+from geoagro import bases, estudo, perguntas, web
+from test_estudo import _banco
+
+
+def _copia_falsa(tmp_path, monkeypatch, chave="worldcover_2021"):
+    """Cópia de 0,01° x 0,01° em graus: metade oeste mata, metade leste não, uma faixa sem dado ao norte."""
+    monkeypatch.setenv("GEOAGRO_CAMADAS", str(tmp_path / "camadas"))
+    (tmp_path / "camadas").mkdir(exist_ok=True)
+    a = np.zeros((100, 100), "uint8")
+    a[:, :50] = 1
+    a[:10] = bases.SEM_DADO
+    with rasterio.open(bases.copia(chave), "w", driver="GTiff", width=100, height=100, count=1, dtype="uint8",
+                       crs="EPSG:4326", transform=from_origin(-51.01, -21.99, 0.0001, 0.0001), nodata=255) as d:
+        d.write(a, 1)
+
+
+def _quadro(lon, lat, z):
+    import math
+    n = 2 ** z
+    la = math.radians(lat)
+    return int((lon + 180) / 360 * n), int((1 - math.asinh(math.tan(la)) / math.pi) / 2 * n)
+
+
+def test_quadro_fica_no_lugar_certo(tmp_path, monkeypatch):
+    _copia_falsa(tmp_path, monkeypatch)
+    x, y = _quadro(-51.0075, -21.995, 17)          # quadro de ~300 m dentro da metade oeste
+    assert (bases.mascara("worldcover_2021", 17, x, y) == 1).mean() > 0.95
+    x, y = _quadro(-51.0025, -21.995, 17)          # metade leste
+    assert (bases.mascara("worldcover_2021", 17, x, y) == 0).mean() > 0.95
+    x, y = _quadro(-51.0075, -21.9905, 19)         # faixa sem dado (~110 m)
+    assert (bases.mascara("worldcover_2021", 19, x, y) == bases.SEM_DADO).mean() > 0.95
+    x, y = _quadro(-40, -10, 12)                   # longe da cópia: tudo sem dado
+    assert (bases.mascara("worldcover_2021", 12, x, y) == bases.SEM_DADO).all()
+
+
+def test_comparar_pinta_tres_cores(tmp_path, monkeypatch):
+    _copia_falsa(tmp_path, monkeypatch, "worldcover_2021")
+    _copia_falsa(tmp_path, monkeypatch, "hansen_2024")
+    with rasterio.open(bases.copia("hansen_2024"), "r+") as d:   # Hansen: mata só no quarto sudoeste
+        a = d.read(1)
+        a[:50] = 0
+        d.write(a, 1)
+    x, y = _quadro(-51.005, -21.995, 15)
+    img = np.array(Image.open(io.BytesIO(bases.ladrilho("worldcover_2021", 15, x, y, contra="hansen_2024"))))
+    cores = {tuple(c[:3]) for c in img.reshape(-1, 4) if c[3]}
+    assert bases._rgb(bases.VERDE_JUNTOS) in cores and bases._rgb(bases.POR_CHAVE["worldcover_2021"].cor) in cores
+
+
+def test_toda_base_tem_detalhes_e_regra():
+    assert len({b.chave for b in bases.BASES}) == len(bases.BASES)
+    for b in bases.BASES:
+        assert all([b.nome, b.fonte, b.ano, b.detalhe, b.serve, b.limite, b.regra, b.licenca, b.link])
+        assert b.disponivel or b.motivo
+        assert not b.disponivel or b.chave in estudo.LEITORES
+
+
+def test_perguntas_so_leem(tmp_path, monkeypatch):
+    _banco(tmp_path).close()
+    monkeypatch.setenv("GEOAGRO_ESTUDO", str(tmp_path / "e.sqlite"))
+    monkeypatch.setenv("GEOAGRO_CACHE_CAR", str(tmp_path / "sem_car" / "x"))
+    r = perguntas.executar("SELECT estrato, COUNT(*) AS n FROM pontos GROUP BY estrato ORDER BY estrato -- comentário")
+    assert r["colunas"] == ["estrato", "n"] and r["linhas"] == [("nativa", 10), ("pastagem", 10)]
+    for ruim in ["DELETE FROM pontos", "select 1; drop table pontos", "PRAGMA writable_schema = 1",
+                 "WITH x AS (SELECT 1) DELETE FROM pontos", "ATTACH DATABASE 'y' AS y"]:
+        with pytest.raises(ValueError):
+            perguntas.executar(ruim)
+    with pytest.raises(ValueError, match="segundos"):
+        monkeypatch.setattr(perguntas, "LIMITE_SEGUNDOS", 0.2)
+        perguntas.executar("WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c) SELECT COUNT(*) FROM c")
+    con = estudo.conectar(str(tmp_path / "e.sqlite"))
+    assert con.execute("SELECT COUNT(*) FROM pontos").fetchone()[0] == 20
+    for k, _, _, sql in perguntas.PRONTAS:          # as prontas que não dependem do CAR e do PRODES rodam
+        if "car." not in sql and "prodes." not in sql:
+            perguntas.executar(sql)
+
+
+def test_paginas_mapas_e_perguntas(tmp_path, monkeypatch):
+    _banco(tmp_path).close()
+    _copia_falsa(tmp_path, monkeypatch)
+    monkeypatch.setenv("GEOAGRO_ESTUDO", str(tmp_path / "e.sqlite"))
+    srv = web.criar_servidor(0, str(tmp_path))
+    url = f"http://127.0.0.1:{srv.server_address[1]}"
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        m = urllib.request.urlopen(url + "/mapas").read().decode()
+        for b in bases.BASES:
+            assert b.nome in m
+        assert 'data-base="worldcover_2021">' in m and 'data-base="hansen_2024" disabled' in m
+        x, y = _quadro(-51.0075, -21.995, 17)
+        r = urllib.request.urlopen(f"{url}/camada/worldcover_2021/17/{x}/{y}.png")
+        assert r.headers["Content-Type"] == "image/png"
+        for ruim in ["/camada/dynamic_world/17/1/1.png", "/camada/worldcover_2021/3/9/9.png",
+                     "/camada/worldcover_2021/17/1/1.png?contra=nada"]:
+            with pytest.raises(urllib.error.HTTPError) as e:
+                urllib.request.urlopen(url + ruim)
+            assert e.value.code == 404
+        p = urllib.request.urlopen(url + "/perguntas?p=repetidos").read().decode()
+        assert "v_consistencia" in p and "Respondi igual" in p
+        p = urllib.request.urlopen(url + "/perguntas?sql=DELETE%20FROM%20pontos").read().decode()
+        assert "Só consultas que começam com SELECT" in p
+        c = urllib.request.urlopen(url + "/perguntas.csv?sql=SELECT%20id,%20lat%20FROM%20pontos%20LIMIT%202").read()
+        assert c.decode("utf-8-sig").splitlines()[0] == "id;lat"
+    finally:
+        srv.shutdown()

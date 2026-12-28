@@ -112,3 +112,9 @@ summary{cursor:pointer;min-height:32px;font-weight:600}
  .respostas .tecla{display:none}
  .leaflet-control-zoom{display:none}
 }
+textarea.sql{font:14px/1.45 Consolas,"Cascadia Mono",Menlo,monospace;white-space:pre;overflow:auto}
+ul.perguntas{padding-left:20px} ul.perguntas li{margin:6px 0} ul.perguntas a[aria-current]{color:var(--texto);font-weight:600}
+code{font:14px Consolas,Menlo,monospace;color:var(--destaque)}
+#opaco{width:100%;accent-color:var(--destaque)}
+#cmp-legenda p{display:flex;gap:10px;align-items:center;margin:6px 0}
+.base label .cor{width:16px;height:16px}

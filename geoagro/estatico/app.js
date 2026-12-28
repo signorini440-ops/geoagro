@@ -283,3 +283,64 @@ if (!marcando) {
 }
 if (vista.car && corpo.dataset.area !== 'imovel') document.querySelector('[data-area=imovel].area').href = `/?car=${vista.car}`;
 if (corpo.dataset.atualizar) atualizar();
+
+// ---------------------------------------------------------------- mapas de mata por cima da imagem
+// Ficam ligados ao trocar de área, menos na área Marcar: lá a pessoa não pode ver o que os mapas dizem.
+const camadas = {};
+let comparando = null;
+function opaco(){ return (vista.opaco ?? 80) / 100; }
+const FONTES = {mapbiomas_2025: 'MapBiomas', worldcover_2021: '&copy; ESA WorldCover', io_lulc_2024: 'Esri e Impact Observatory',
+  hansen_2024: 'Hansen/UMD/Google/USGS/NASA', altura_meta: 'Meta e WRI',
+  inventario_sp_2020: 'Inventário Florestal SP 2020 (SEMIL/IPA)'};
+function camada(url, fonte){
+  return L.tileLayer(url, {maxZoom: 20, maxNativeZoom: 16, minZoom: 8, opacity: opaco(), zIndex: 5, attribution: fonte});
+}
+function ligarBase(k, sim){
+  if (sim && !camadas[k]) camadas[k] = camada(`/camada/${k}/{z}/{x}/{y}.png`, FONTES[k]).addTo(mapa);
+  if (!sim && camadas[k]) { camadas[k].remove(); delete camadas[k]; }
+}
+function comparar(par){
+  if (comparando) { comparando.remove(); comparando = null; }
+  if (par) comparando = camada(`/camada/${par[0]}/{z}/{x}/{y}.png?contra=${par[1]}`, `${FONTES[par[0]]}, ${FONTES[par[1]]}`).addTo(mapa);
+}
+function avisoZoom(){ const a = $('aproxime'); if (a) a.hidden = mapa.getZoom() >= 8; }
+function legenda(par){
+  const l = $('cmp-legenda'); if (!l) return;
+  l.hidden = !par; if (!par) return;
+  const nome = k => conteudo.querySelector(`[data-base=${k}]`)?.parentElement.textContent.trim() || k;
+  const cor = k => conteudo.querySelector(`[data-base=${k}]`)?.nextElementSibling.style.background;
+  l.innerHTML = `<p><span class="cor" style="background:#3DDC84"></span> Os dois dizem mata</p>
+    <p><span class="cor" style="background:${cor(par[0])}"></span> Só ${esc(nome(par[0]))} diz mata</p>
+    <p><span class="cor" style="background:${cor(par[1])}"></span> Só ${esc(nome(par[1]))} diz mata</p>
+    <p class="fraco">Sem cor: nenhum dos dois diz mata.</p>`;
+}
+if (!marcando) {
+  (vista.bases || []).forEach(k => ligarBase(k, true));
+  if (vista.comparar) comparar(vista.comparar);
+  mapa.on('zoomend', avisoZoom); avisoZoom();
+  const cmp = () => [$('cmp-a').value, $('cmp-b').value];
+  conteudo.querySelectorAll('[data-base]').forEach(c => { c.checked = !!camadas[c.dataset.base]; });
+  if ($('opaco')) $('opaco').value = vista.opaco ?? 80;
+  if ($('cmp-ligar')) {
+    if (vista.comparar) { $('cmp-a').value = vista.comparar[0]; $('cmp-b').value = vista.comparar[1]; }
+    const mostrar = par => { $('cmp-parar').hidden = !par; legenda(par); };
+    mostrar(vista.comparar);
+    $('cmp-ligar').onclick = () => {
+      const par = cmp();
+      if (par[0] === par[1]) { $('cmp-legenda').hidden = false; $('cmp-legenda').innerHTML = '<p class="erro">Escolha dois mapas diferentes.</p>'; return; }
+      comparar(par); guardar({comparar: par}); mostrar(par);
+    };
+    $('cmp-parar').onclick = () => { comparar(null); guardar({comparar: null}); mostrar(null); };
+  }
+  conteudo.addEventListener('change', e => {
+    if (e.target.dataset.base) {
+      ligarBase(e.target.dataset.base, e.target.checked);
+      guardar({bases: Object.keys(camadas)});
+    }
+  });
+  conteudo.addEventListener('input', e => {
+    if (e.target.id !== 'opaco') return;
+    guardar({opaco: +e.target.value});
+    Object.values(camadas).concat(comparando || []).forEach(c => c.setOpacity(opaco()));
+  });
+}

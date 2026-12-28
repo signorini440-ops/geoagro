@@ -248,7 +248,7 @@ def test_cinco_areas_e_arquivos_da_tela(tmp_path):
         for peso in (400, 500, 600):
             assert _get(base + f"/estatico/barlow-{peso}.woff2")[1][:4] == b"wOF2"
         texto = _get(base + "/perguntas")[1].decode()
-        assert "em breve" in texto
+        assert "Perguntas prontas" in texto and "em breve" not in texto
         texto = _get(base + "/mapas")[1].decode()
         assert "WorldCover" in texto and "Inventário Florestal de SP" in texto
         assert texto.count("<input type=\"radio\"") == 2     # só liga o que já existe
