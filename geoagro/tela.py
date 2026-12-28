@@ -105,7 +105,7 @@ def mapas_html() -> str:
     k, nome, *d = _LIMITES
     lim = f'<div class="base"><label><input type="checkbox" id="{k}" checked>{nome}</label>{_detalhe(*d)}</div>'
     sit = bases.situacao()
-    prontas = [s["base"] for s in sit if s["pronta"]]
+    prontas = [s["base"] for s in sit if s["pronta"] and not s["base"].extra.get("so_ver")]
     opcoes = lambda sel: "".join(f'<option value="{b.chave}"{" selected" if b.chave == sel else ""}>{html.escape(b.nome)}</option>'  # noqa: E731
                                  for b in prontas)
     comparar = ("" if len(prontas) < 2 else

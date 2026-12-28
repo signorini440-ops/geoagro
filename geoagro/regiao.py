@@ -25,7 +25,7 @@ from . import bases, estudo, fontes, usosolo
 
 # Albers do IBGE para o Brasil: área em hectares sem a distorção das coordenadas em graus.
 ALBERS = "+proj=aea +lat_0=-12 +lon_0=-54 +lat_1=-2 +lat_2=-22 +x_0=5000000 +y_0=10000000 +ellps=GRS80 +units=m +no_defs"
-MAPAS_REGIAO = [b.chave for b in bases.DISPONIVEIS] + ["mapbiomas_2008"]
+MAPAS_REGIAO = [b.chave for b in bases.MAPAS_DE_MATA] + ["mapbiomas_2008"]
 
 ESQUEMA = """
 CREATE TABLE IF NOT EXISTS imoveis (
@@ -138,7 +138,7 @@ def _fracao(caminho, gdf, nativa=None, lote=2000):
 
 
 def _mapas(car, log):
-    arqs = {b.chave: bases.arquivo(b.chave) for b in bases.DISPONIVEIS}
+    arqs = {b.chave: bases.arquivo(b.chave) for b in bases.MAPAS_DE_MATA}
     por_ano = usosolo.arquivos_por_ano()
     arqs["mapbiomas_2008"] = por_ano.get(2008, [None])[0]
     linhas = []

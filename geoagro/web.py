@@ -134,7 +134,8 @@ def _estudo_html(r: dict, prog: dict, notas=None, madura=None, cons=None) -> str
     """Área Notas: a nota de cada mapa contra os pontos marcados (contas em estudo.notas e estudo.resultado)."""
     ha = lambda v: f"{v:,.0f}".replace(",", ".")  # noqa: E731
     pp = lambda v, m: f"{100 * v:.0f}%" + (f" <small>± {100 * m:.0f}</small>" if m is not None else "")  # noqa: E731
-    nome = lambda k: html.escape(bases.POR_CHAVE[k].nome if k in bases.POR_CHAVE else k)  # noqa: E731
+    extra = {"ndvi_simples": "Método simples (só o verde na seca)"}
+    nome = lambda k: html.escape(bases.POR_CHAVE[k].nome if k in bases.POR_CHAVE else extra.get(k, k))  # noqa: E731
     titulo = "<h1>Notas dos mapas de mata</h1>"
     topo = (f"<p>{prog['feitos']} de {prog['total']} pontos marcados. "
             + ("Obrigado: todos os pontos foram vistos.</p>" if prog["feitos"] >= prog["total"]
@@ -200,6 +201,9 @@ def _estudo_html(r: dict, prog: dict, notas=None, madura=None, cons=None) -> str
             "mais pontos onde há mata (para medir melhor a mata), e lá os mapas erram mais.</li>"
             "<li><b>Quando diz mata, é mata</b>: das áreas que o mapa pinta de mata, quanto é mata de verdade.</li>"
             "<li><b>Da mata que existe, mostra</b>: da mata que você viu, quanto o mapa pinta.</li>"
+            "<li><b>Nosso mapa</b> e <b>método simples</b>: foram testados às cegas. Cada ponto foi julgado por um "
+            "modelo treinado sem ele e sem os pontos vizinhos (blocos de uns 27 km). O método simples só usa um "
+            "limite de verde na imagem da seca, escolhido do mesmo jeito.</li>"
             "<li><b>Plantação que chama de mata</b>: dos pontos que você marcou como plantação, quantos o mapa chama de mata.</li></ul>"
             f"{sens}<h2>Por grupo de pontos</h2>"
             '<div class="tabela"><table><thead><tr><th scope="col">Grupo (pelo MapBiomas)</th><th scope="col">Área</th>'

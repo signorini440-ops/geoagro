@@ -62,7 +62,7 @@ def test_toda_base_tem_detalhes_e_regra():
     for b in bases.BASES:
         assert all([b.nome, b.fonte, b.ano, b.detalhe, b.serve, b.limite, b.regra, b.licenca, b.link])
         assert b.disponivel or b.motivo
-        assert not b.disponivel or b.chave in estudo.LEITORES
+        assert not b.disponivel or b.chave in estudo.LEITORES or b.extra.get("proprio")
 
 
 def test_perguntas_so_leem(tmp_path, monkeypatch):

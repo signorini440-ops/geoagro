@@ -82,6 +82,22 @@ BASES = [
          "Toda vegetação nativa mapeada: floresta estacional, cerradão e cerrado (savana), campo cerrado e várzea.",
          "#F1F4F0", "dado público do Estado (licença não informada no DataGEO)",
          "https://datageo.ambiente.sp.gov.br"),
+    Base("nosso_s2_2025", "Nosso mapa (Sentinel-2 2025)", "GeoAgro: feito aqui com os pontos marcados no estudo",
+         "2025", "20 m",
+         "Mapa feito por nós, treinado com os pontos que você marcou. Usa imagens da seca e da chuva de 2025 para "
+         "separar mata nativa de plantação.",
+         "Aprendeu com só 296 pontos. A nota dele vem de um teste às cegas (cada ponto foi julgado por um modelo que "
+         "não o viu), mas onde a região é diferente dos pontos ele pode errar mais. Veja o mapa de dúvida. Só cobre os imóveis do "
+         "CAR em SP, onde os pontos foram sorteados: fora deles (Mato Grosso do Sul, cidades, parques) fica sem dado.",
+         "Chance de ser mata (mata formada ou em recuperação) de 50% ou mais.",
+         "#00E5FF", "CC-BY 4.0 (imagens Copernicus Sentinel-2, ESA)", "https://github.com/signorini440-ops/geoagro",
+         extra={"proprio": True}),
+    Base("duvida_s2_2025", "Dúvida do nosso mapa", "GeoAgro: o mesmo modelo do nosso mapa", "2025", "20 m",
+         "Mostrar onde o nosso mapa está em dúvida, para conferir primeiro esses lugares.",
+         "Não é um mapa de mata: pinta só onde a chance de mata ficou entre 25% e 75%.",
+         "Chance de mata entre 25% e 75% (o modelo não tem certeza).",
+         "#FF7A29", "CC-BY 4.0 (imagens Copernicus Sentinel-2, ESA)", "https://github.com/signorini440-ops/geoagro",
+         extra={"so_ver": True, "proprio": True}),
     Base("dynamic_world", "Dynamic World", "Google e World Resources Institute", "desde 2015", "10 m",
          "Ver mudanças recentes, quase imagem a imagem.",
          "Só é entregue pelo Google Earth Engine, que pede conta e cadastro.",
@@ -91,6 +107,7 @@ BASES = [
 ]
 POR_CHAVE = {b.chave: b for b in BASES}
 DISPONIVEIS = [b for b in BASES if b.disponivel]
+MAPAS_DE_MATA = [b for b in DISPONIVEIS if not b.extra.get("so_ver")]   # os que entram nas contas e comparações
 
 
 def pasta() -> str:
@@ -112,12 +129,17 @@ def _arquivo_mapbiomas() -> str | None:
 
 def arquivo(chave: str) -> str | None:
     """Arquivo que o site lê para desenhar a base, ou None se ainda não existe."""
-    c = _arquivo_mapbiomas() if chave == "mapbiomas_2025" else copia(chave)
+    if chave == "duvida_s2_2025":
+        c = os.path.join(pasta(), "nosso_s2_2025_chance.tif")
+    else:
+        c = _arquivo_mapbiomas() if chave == "mapbiomas_2025" else copia(chave)
     return c if c and os.path.exists(c) else None
 
 
 def para_mata(chave: str, a: np.ndarray) -> np.ndarray:
     """Converte o que está no arquivo em 1 mata / 0 não / 255 sem dado."""
+    if chave == "duvida_s2_2025":      # o arquivo guarda a chance de mata, 0-100
+        return np.where(a == SEM_DADO, SEM_DADO, (a >= 25) & (a <= 75)).astype("uint8")
     if chave != "mapbiomas_2025":
         return a
     from . import usosolo
