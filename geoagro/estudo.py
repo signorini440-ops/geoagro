@@ -14,7 +14,7 @@ area and assessing accuracy of land change"):
    - pastagem (15), lavoura (cana, soja, café...), silvicultura (9) e outros, longe da mata.
 3. Sorteio aleatório com semente fixa: um número fixo de pontos por estrato.
 4. Cada ponto é classificado por uma pessoa olhando a imagem de satélite, SEM ver a classe do
-   MapBiomas: "mata", "não é mata" ou "não dá para saber".
+   MapBiomas: mata, mata em recuperação, plantação, não é mata ou não sei.
 5. Acerto calculado em SQL, com peso de cada estrato pela sua área (assim a estimativa vale para a
    região toda, e não só para a amostra).
 
@@ -28,7 +28,7 @@ import sqlite3
 
 import numpy as np
 
-from . import fontes, usosolo
+from . import CACHE_CAR_PADRAO, fontes, usosolo
 
 REGIAO = (-53.2, -23.0, -50.3, -21.0)
 SEMENTE = 20261227
@@ -143,7 +143,7 @@ GROUP BY e.estrato ORDER BY e.area_ha DESC
 
 def arquivo() -> str:
     pasta = os.path.dirname(os.path.normpath(os.environ.get("GEOAGRO_CACHE_CAR",
-                                                            "/mnt/project-files/geoagro/cache_car")))
+                                                            CACHE_CAR_PADRAO)))
     return os.environ.get("GEOAGRO_ESTUDO", os.path.join(pasta, "estudo.sqlite"))
 
 
@@ -443,7 +443,7 @@ def cruzar(con, mapas=None, log=print) -> dict:
             continue
         try:
             res = LEITORES[nome](faltam)
-        except Exception as e:  # noqa: BLE001 — um mapa fora do ar não impede os outros
+        except Exception as e:  # noqa: BLE001 (um mapa fora do ar não impede os outros)
             log(f"{nome}: não lido ({str(e)[:100]})")
             continue
         con.executemany("INSERT OR REPLACE INTO mapas VALUES (?,?,?,?)",

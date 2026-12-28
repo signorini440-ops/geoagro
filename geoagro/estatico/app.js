@@ -299,7 +299,7 @@ function opaco(){ return (vista.opaco ?? 80) / 100; }
 const FONTES = {mapbiomas_2025: 'MapBiomas', worldcover_2021: '&copy; ESA WorldCover', io_lulc_2024: 'Esri e Impact Observatory',
   hansen_2024: 'Hansen/UMD/Google/USGS/NASA', altura_meta: 'Meta e WRI',
   inventario_sp_2020: 'Inventário Florestal SP 2020 (SEMIL/IPA)',
-  nosso_s2_2025: 'Contém dados Copernicus Sentinel-2 2025', duvida_s2_2025: 'Contém dados Copernicus Sentinel-2 2025'};
+  geoagro_s2_2025: 'Contém dados Copernicus Sentinel-2 2025', duvida_s2_2025: 'Contém dados Copernicus Sentinel-2 2025'};
 function camada(url, fonte){
   return L.tileLayer(url, {maxZoom: 20, maxNativeZoom: 16, minZoom: 8, opacity: opaco(), zIndex: 5, attribution: fonte});
 }

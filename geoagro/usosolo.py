@@ -1,6 +1,6 @@
 """Uso do solo por ano a partir dos mapas do MapBiomas baixados da plataforma.
 
-Os arquivos ficam numa pasta (padrão: /mnt/project-files/geoagro/mapbiomas, ou a variável
+Os arquivos ficam numa pasta (padrão: dados/mapbiomas, ou a variável
 GEOAGRO_MAPBIOMAS), com o ano no começo do nome, como a plataforma entrega:
 "2008_coverage_....tif" (+ ".tif.aux.xml" com os nomes das classes).
 """
@@ -12,8 +12,9 @@ import re
 
 import numpy as np
 import pandas as pd
+from . import MAPBIOMAS_PADRAO
 
-PASTA_PADRAO = "/mnt/project-files/geoagro/mapbiomas"
+PASTA_PADRAO = MAPBIOMAS_PADRAO
 
 # Vegetação nativa (formações naturais) na legenda do MapBiomas.
 NATIVA = {1, 3, 4, 5, 6, 49, 10, 11, 12, 13, 29, 32, 50}

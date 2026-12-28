@@ -1,13 +1,13 @@
-"""Parte 4 do estudo: o nosso próprio mapa de mata, feito com imagens Sentinel-2 de 2025 e os pontos marcados.
+"""Mapa de mata do GeoAgro, feito com imagens Sentinel-2 de 2025 e os pontos marcados.
 
-Passos (`python -m geoagro.nosso_mapa <passo>`):
+Passos (`python -m geoagro.mapa_s2 <passo>`):
 
 1. `compor`: para cada quadrado do Sentinel-2 (grade MGRS) que toca a região, junta as imagens mais limpas da seca
    (jun-set/2025) e da chuva (dez/2024-mar/2025) numa imagem só por estação: a mediana de cada pixel, sem nuvem e sem
    sombra (camada SCL). Resolução de 20 m. Guarda em GEOAGRO_S2 (padrão ~/.cache/geoagro_s2), fora do repositório.
 2. `pontos`: lê as medidas de cada ponto do estudo nas imagens compostas (tabela `medidas_s2` do estudo.sqlite).
 3. `avaliar`: treina e testa com validação cruzada por blocos de terreno (o ponto testado nunca está perto de um
-   ponto de treino) e grava as respostas "às cegas" na tabela `mapas` como `nosso_s2_2025` e `ndvi_simples`
+   ponto de treino) e grava as respostas "às cegas" na tabela `mapas` como `geoagro_s2_2025` e `ndvi_simples`
    (o método simples: só um limite de verde na seca). Assim a nota sai com as mesmas contas dos outros mapas.
 4. `mapa`: treina com todos os pontos e pinta a região: chance de ser mata (0-100) e a cópia 1/0/255 que o site usa.
 
@@ -39,7 +39,7 @@ RES = 20.0
 ESCALA = 10000                           # refletância guardada como inteiro x 10000
 VAZIO = -32768
 JANELA_TEXTURA = 5                       # 5 x 5 pixels de 20 m = 100 m
-CHAVE = "nosso_s2_2025"
+CHAVE = "geoagro_s2_2025"
 
 
 def pasta() -> str:
@@ -366,11 +366,11 @@ def _limite_ndvi(ndvi, y_mata):
 
 def avaliar(con, log=print, dobras=5) -> dict:
     """Validação cruzada por blocos: cada ponto recebe a resposta de um modelo que não o viu nem viu os vizinhos.
-    Grava em `mapas` (nosso_s2_2025 e ndvi_simples) para a nota sair com as mesmas contas dos outros mapas."""
+    Grava em `mapas` (geoagro_s2_2025 e ndvi_simples) para a nota sair com as mesmas contas dos outros mapas."""
     from sklearn.model_selection import GroupKFold
     d = _dados(con)
     if d is None:
-        raise ValueError("Faltam as medidas dos pontos: rode antes `python -m geoagro.nosso_mapa pontos`.")
+        raise ValueError("Faltam as medidas dos pontos: rode antes `python -m geoagro.mapa_s2 pontos`.")
     ids, X, y, bloco, _ = d
     i_ndvi = NOMES.index("seca_ndvi")
     chance = np.full(len(ids), np.nan)
@@ -385,7 +385,7 @@ def avaliar(con, log=print, dobras=5) -> dict:
     con.executemany("INSERT INTO mapas (ponto_id, mapa, valor, mata) VALUES (?,?,?,?)",
                     [(i, CHAVE, float(c), int(c >= 0.5)) for i, c in zip(ids, chance)]
                     + [(i, "ndvi_simples", float(X[k, i_ndvi]), int(s)) for k, (i, s) in enumerate(zip(ids, simples))])
-    # pontos sem imagem limpa (ou "não sei") ficam de fora do nosso mapa: as notas pedem todos os pontos
+    # pontos sem imagem limpa (ou "não sei") ficam de fora do mapa: as notas pedem todos os pontos
     sem = [r[0] for r in con.execute("SELECT id FROM pontos WHERE id NOT IN (SELECT ponto_id FROM mapas WHERE mapa=?)",
                                      (CHAVE,))]     # "não sei" e pontos sem imagem limpa
     sem_imagem = con.execute("SELECT COUNT(*) FROM pontos WHERE id NOT IN (SELECT ponto_id FROM medidas_s2)").fetchone()[0]
@@ -488,7 +488,7 @@ def pintar_regiao(con, log=print, linhas=512):
 
 def main(argv=None):
     from . import estudo
-    ap = argparse.ArgumentParser(prog="geoagro.nosso_mapa", description=__doc__.split("\n")[0])
+    ap = argparse.ArgumentParser(prog="geoagro.mapa_s2", description=__doc__.split("\n")[0])
     ap.add_argument("passo", choices=["compor", "pontos", "avaliar", "mapa", "tudo"])
     ap.add_argument("--refazer", action="store_true")
     a = ap.parse_args(argv)

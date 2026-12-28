@@ -182,7 +182,7 @@ def _embargos(car, log):
                           ("ICMBio", ("numero_ai", "serie", "data_auto", None))):
         try:
             g = fontes.arcgis(fontes.CAMADAS_RESTRICAO[f"Embargo {orgao}"], bases.REGIAO)
-        except Exception as e:  # noqa: BLE001 — servidor do Ibama fora: o resto do banco segue
+        except Exception as e:  # noqa: BLE001 (servidor do Ibama fora: o resto do banco segue)
             log(f"embargos {orgao}: não lidos ({str(e)[:80]})")
             continue
         if g.empty:

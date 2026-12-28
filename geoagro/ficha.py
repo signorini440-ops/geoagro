@@ -1,4 +1,4 @@
-"""Gera a Ficha do Imóvel (PDF de 2 páginas) a partir do código do CAR."""
+"""Gera a Ficha do Imóvel (PDF de até 6 páginas) a partir do código do CAR."""
 from __future__ import annotations
 
 import datetime as dt
@@ -450,7 +450,7 @@ def _pagina_2008(pdf, r: Resultado, d, extras, total):
     ext = (t.c, t.c + t.a * w, t.f + t.e * h, t.f)
     da = dt.date.fromisoformat(c["data_antes"]).strftime("%d/%m/%Y")
     dd = dt.date.fromisoformat(c["data_depois"]).strftime("%d/%m/%Y")
-    for i, (img, tit) in enumerate([(a["rgb"], f"Landsat 5 — {da}"), (b["rgb"], f"Landsat 8/9 — {dd}")]):
+    for i, (img, tit) in enumerate([(a["rgb"], f"Landsat 5 ({da})"), (b["rgb"], f"Landsat 8/9 ({dd})")]):
         ax = fig.add_axes([0.10, 0.50 - i * 0.42, 0.80, 0.38])
         ax.imshow(img, extent=ext)
         contorno.boundary.plot(ax=ax, color="yellow", linewidth=1.5)

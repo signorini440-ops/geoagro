@@ -157,7 +157,7 @@ def _estudo_html(r: dict, prog: dict, notas=None, madura=None, cons=None) -> str
     nome = lambda k: html.escape(bases.POR_CHAVE[k].nome if k in bases.POR_CHAVE else extra.get(k, k))  # noqa: E731
     titulo = "<h1>Notas dos mapas de mata</h1>"
     topo = (f"<p>{prog['feitos']} de {prog['total']} pontos marcados. "
-            + ("Obrigado: todos os pontos foram vistos.</p>" if prog["feitos"] >= prog["total"]
+            + ("Marcação completa.</p>" if prog["feitos"] >= prog["total"]
                else '<a href="/estudo">Continuar marcando</a></p>'))
     if not r["pronto"]:
         return f"{titulo}{topo}<p>As notas aparecem aqui depois das suas primeiras respostas.</p>"
@@ -190,7 +190,7 @@ def _estudo_html(r: dict, prog: dict, notas=None, madura=None, cons=None) -> str
                '<th scope="col">Mata no mapa</th><th scope="col">Conta simples</th>'
                f'<th scope="col">Plantação que chama de mata</th></tr></thead><tbody>{linhas2}</tbody></table></div>')
     est = notas[0]
-    resumo = (f'<div class="dado"><span>Mata estimada pelos seus pontos</span><span>{ha(est["mata_estimada_ha"])} ha '
+    resumo = (f'<div class="dado"><span>Mata estimada pelos pontos</span><span>{ha(est["mata_estimada_ha"])} ha '
               f'<small>± {ha(est["margem_estimada_ha"])}</small></span></div>'
               f'<div class="dado"><span>Área estudada (imóveis do CAR no Oeste Paulista)</span><span>{ha(r["area_total_ha"])} ha</span></div>')
     if cons and cons["pares"]:
@@ -209,21 +209,21 @@ def _estudo_html(r: dict, prog: dict, notas=None, madura=None, cons=None) -> str
     grupos = "".join(
         f"<tr><td>{html.escape(e['descricao'])}</td><td>{ha(e['area_ha'])} ha</td><td>{e['pontos']}</td>"
         f"<td>{_pct(e['prop_mata'])}</td></tr>" for e in r["estratos"])
-    return (f"{titulo}{topo}<p>Cada mapa foi comparado com o que você viu na imagem, nos mesmos pontos. "
+    return (f"{titulo}{topo}<p>Cada mapa foi comparado com a marcação feita na imagem, nos mesmos pontos. "
             f"O número depois do ± é a margem de erro (95%).</p>{tabela}{resumo}{tabela2}"
             "<h2>Como ler</h2><ul>"
             "<li><b>Acerto geral</b>: em quanto da área o mapa acerta se é mata ou não. Fica alto em todos porque a maior "
             "parte da região é pasto e lavoura, fácil de acertar.</li>"
             "<li><b>Contra o MapBiomas</b>: diferença no acerto geral, em pontos percentuais, medida nos mesmos pontos. "
             "\"Empate\" quer dizer que a diferença cabe na margem de erro.</li>"
-            "<li><b>Conta simples</b>: só a porcentagem de pontos certos, sem pesar pela área. Erra porque sorteamos "
+            "<li><b>Conta simples</b>: só a porcentagem de pontos certos, sem pesar pela área. Erra porque o sorteio pôs "
             "mais pontos onde há mata (para medir melhor a mata), e lá os mapas erram mais.</li>"
             "<li><b>Quando diz mata, é mata</b>: das áreas que o mapa pinta de mata, quanto é mata de verdade.</li>"
-            "<li><b>Da mata que existe, mostra</b>: da mata que você viu, quanto o mapa pinta.</li>"
-            "<li><b>Nosso mapa</b> e <b>método simples</b>: foram testados às cegas. Cada ponto foi julgado por um "
+            "<li><b>Da mata que existe, mostra</b>: da mata vista na marcação, quanto o mapa pinta.</li>"
+            "<li><b>Mapa GeoAgro</b> e <b>método simples</b>: foram testados às cegas. Cada ponto foi julgado por um "
             "modelo treinado sem ele e sem os pontos vizinhos (blocos de uns 27 km). O método simples só usa um "
             "limite de verde na imagem da seca, escolhido do mesmo jeito.</li>"
-            "<li><b>Plantação que chama de mata</b>: dos pontos que você marcou como plantação, quantos o mapa chama de mata.</li></ul>"
+            "<li><b>Plantação que chama de mata</b>: dos pontos marcados como plantação, quantos o mapa chama de mata.</li></ul>"
             f"{sens}<h2>Por grupo de pontos</h2>"
             '<div class="tabela"><table><thead><tr><th scope="col">Grupo (pelo MapBiomas)</th><th scope="col">Área</th>'
             f'<th scope="col">Pontos</th><th scope="col">Eram mata</th></tr></thead><tbody>{grupos}</tbody></table></div>'
@@ -475,7 +475,7 @@ def criar_servidor(porta: int, pasta: str, gerar=None, host: str = "127.0.0.1", 
                 return self._enviar(b"", "text/plain", status=404)
             try:
                 png = bases.ladrilho_guardado(chave, z, x, y, contra)
-            except Exception as e:  # noqa: BLE001 — um quadro com defeito não derruba o mapa
+            except Exception as e:  # noqa: BLE001 (um quadro com defeito não derruba o mapa)
                 return self._enviar(str(e)[:200].encode(), "text/plain; charset=utf-8", status=500)
             if png is None:
                 return self._enviar(b"", "text/plain", status=404)
@@ -523,7 +523,7 @@ def criar_servidor(porta: int, pasta: str, gerar=None, host: str = "127.0.0.1", 
                 return fazer()
             except (BrokenPipeError, ConnectionResetError):
                 pass
-            except Exception:  # noqa: BLE001 — uma página com defeito mostra aviso em vez de cortar a conexão
+            except Exception:  # noqa: BLE001 (uma página com defeito mostra aviso em vez de cortar a conexão)
                 import sys
                 import traceback
                 print(time.strftime("%d/%m/%Y %H:%M:%S"), self.command, self.path[:200], file=sys.stderr)

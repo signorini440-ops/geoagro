@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from geoagro import estudo, nosso_mapa as nm
+from geoagro import estudo, mapa_s2 as nm
 
 
 def test_foco_igual_conta_direta():
@@ -52,5 +52,5 @@ def test_avaliar_as_cegas_entra_nas_notas(tmp_path):
     r = nm.avaliar(con, log=lambda *_: None)
     assert r["pontos"] == 80 and r["sem_imagem"] == 0 and r["acerto_simples"] > 0.9
     notas = {d["mapa"]: d for d in estudo.notas(con)}
-    assert notas["nosso_s2_2025"]["acerto_geral"] > 0.9 and "ndvi_simples" in notas
+    assert notas["geoagro_s2_2025"]["acerto_geral"] > 0.9 and "ndvi_simples" in notas
     assert con.execute("SELECT COUNT(*) FROM sobre_s2").fetchone()[0] > 3

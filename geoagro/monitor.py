@@ -19,7 +19,7 @@ import re
 
 import shapely
 
-from . import analise, fontes
+from . import CACHE_CAR_PADRAO, analise, fontes
 
 PADRAO_COD = re.compile(r"^[A-Z]{2}-\d{7}-[0-9A-Z]{4,40}$")
 MIN_HA = 0.1   # desmate/alerta menor que isso é ruído de borda
@@ -27,7 +27,7 @@ MIN_HA = 0.1   # desmate/alerta menor que isso é ruído de borda
 
 def arquivo() -> str:
     pasta = os.path.dirname(os.path.normpath(os.environ.get("GEOAGRO_CACHE_CAR",
-                                                            "/mnt/project-files/geoagro/cache_car")))
+                                                            CACHE_CAR_PADRAO)))
     return os.environ.get("GEOAGRO_CARTEIRA", os.path.join(pasta, "carteira.json"))
 
 
@@ -95,7 +95,7 @@ def _imovel(cod):
     """Limite do imóvel: cópia guardada primeiro (muda pouco); servidor do CAR só se faltar."""
     import os
     import geopandas as gpd
-    pasta = os.environ.get("GEOAGRO_CACHE_CAR", "/mnt/project-files/geoagro/cache_car")
+    pasta = os.environ.get("GEOAGRO_CACHE_CAR", CACHE_CAR_PADRAO)
     arq = os.path.join(pasta, f"{re.sub(r'[^A-Z0-9-]', '', cod)}.geojson")
     if os.path.exists(arq):
         return gpd.read_file(arq)

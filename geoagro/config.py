@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+from . import CACHE_CAR_PADRAO
 
 CAMPOS = {
     "consultoria": "Nome da consultoria",
@@ -23,7 +24,7 @@ RELEVO = {"20": "Usar (padrão: córregos a partir de 20 ha de área que escoa)"
 
 def arquivo() -> str:
     pasta = os.path.dirname(os.path.normpath(os.environ.get("GEOAGRO_CACHE_CAR",
-                                                            "/mnt/project-files/geoagro/cache_car")))
+                                                            CACHE_CAR_PADRAO)))
     return os.environ.get("GEOAGRO_CONFIG", os.path.join(pasta, "config.json"))
 
 

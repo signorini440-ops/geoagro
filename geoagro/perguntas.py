@@ -57,8 +57,8 @@ FROM rotulos r JOIN fila f ON f.posicao = r.posicao AND f.repeticao = 0
 GROUP BY r.rotulo
 ORDER BY pontos DESC"""),
     ("acerto_por_mapa", "Cada mapa acerta as minhas respostas?",
-     "Para cada mapa, em quantos dos pontos que você marcou ele concorda com você "
-     "(mata e em recuperação contam como mata). Conta simples, sem peso por área: a nota certa vem na parte 3.",
+     "Para cada mapa, em quantos dos pontos marcados ele concorda com a marcação "
+     "(mata e em recuperação contam como mata). Conta simples, sem peso por área. A nota com peso está na área Notas.",
      """SELECT m.mapa, COUNT(*) AS pontos_marcados,
        SUM(m.mata = (c.pessoa = 'mata')) AS concorda,
        ROUND(100.0 * SUM(m.mata = (c.pessoa = 'mata')) / COUNT(*), 1) AS pct_concorda
@@ -105,7 +105,7 @@ ORDER BY mudanca_ha"""),
        MAX(CASE mapa WHEN 'hansen_2024' THEN ROUND(pct, 1) END) AS hansen,
        MAX(CASE mapa WHEN 'altura_meta' THEN ROUND(pct, 1) END) AS altura_meta,
        MAX(CASE mapa WHEN 'inventario_sp_2020' THEN ROUND(pct, 1) END) AS inventario_sp,
-       MAX(CASE mapa WHEN 'nosso_s2_2025' THEN ROUND(pct, 1) END) AS nosso_mapa
+       MAX(CASE mapa WHEN 'geoagro_s2_2025' THEN ROUND(pct, 1) END) AS mapa_geoagro
 FROM regiao.municipios
 GROUP BY municipio
 ORDER BY area_ha DESC"""),
@@ -190,7 +190,7 @@ TABELAS = [
     ("fila", "a ordem em que os pontos aparecem: posicao, ponto_id, repeticao (0 ou 1)"),
     ("rotulos", "suas respostas: posicao, rotulo, quando, nota"),
     ("mapas", "o que cada mapa diz em cada ponto: ponto_id, mapa, valor, mata (1 ou 0)"),
-    ("v_comparacao", "visão: cada ponto marcado com o que o MapBiomas e você disseram"),
+    ("v_comparacao", "visão: cada ponto marcado com a resposta da marcação e a do MapBiomas"),
     ("v_consistencia", "visão: pontos repetidos e as duas respostas"),
     ("car.car", "imóveis do CAR da região: cod_imovel, municipio, area, m_fiscal, status_imovel, condicao"),
     ("prodes.prodes", "desmatamento do PRODES na região: year, area_km, bioma, image_date"),

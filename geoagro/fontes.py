@@ -13,6 +13,7 @@ from dataclasses import dataclass
 import geopandas as gpd
 import requests
 from shapely.geometry import shape
+from . import CACHE_CAR_PADRAO
 
 CAR_WFS = "https://geoserver.car.gov.br/geoserver/sicar/wfs"
 PRODES_WFS = "https://terrabrasilis.dpi.inpe.br/geoserver/{ws}/ows"
@@ -95,7 +96,7 @@ def car_por_codigo(cod_imovel: str) -> gpd.GeoDataFrame:
     if len(uf) != 2 or "'" in cod:
         raise ValueError(f"Código do CAR inválido: {cod_imovel}")
     import os
-    cache = os.path.join(os.environ.get("GEOAGRO_CACHE_CAR", "/mnt/project-files/geoagro/cache_car"),
+    cache = os.path.join(os.environ.get("GEOAGRO_CACHE_CAR", CACHE_CAR_PADRAO),
                          f"{re.sub(r'[^A-Z0-9-]', '', cod)}.geojson")
     # com cópia guardada à mão, não vale esperar muito pelo servidor quando ele está fora
     tem_copia = os.path.exists(cache) or os.path.exists(_copia_car())
@@ -130,7 +131,7 @@ def car_por_codigo(cod_imovel: str) -> gpd.GeoDataFrame:
 
 def _copia_car() -> str:
     import os
-    pasta = os.environ.get("GEOAGRO_CACHE_CAR", "/mnt/project-files/geoagro/cache_car")
+    pasta = os.environ.get("GEOAGRO_CACHE_CAR", CACHE_CAR_PADRAO)
     return os.environ.get("GEOAGRO_CAR_LOCAL", os.path.join(pasta, "car_oeste_sp.gpkg"))
 
 
@@ -193,7 +194,7 @@ PRODES_BIOMAS = {
 
 def _copia_prodes() -> str:
     import os
-    pasta = os.path.dirname(os.path.normpath(os.environ.get("GEOAGRO_CACHE_CAR", "/mnt/project-files/geoagro/cache_car")))
+    pasta = os.path.dirname(os.path.normpath(os.environ.get("GEOAGRO_CACHE_CAR", CACHE_CAR_PADRAO)))
     return os.environ.get("GEOAGRO_PRODES_LOCAL", os.path.join(pasta, "cache_prodes", "prodes_oeste_sp.gpkg"))
 
 

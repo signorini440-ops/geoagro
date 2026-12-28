@@ -1,4 +1,4 @@
-"""Parte 5 do estudo: quanta mata há no imóvel, com margem de erro.
+"""Quanta mata há no imóvel, com margem de erro.
 
 Cada mapa dá um número só de hectares de mata, e os mapas discordam entre si. Os pontos marcados no estudo
 mostram quanto o MapBiomas erra em cada tipo de lugar (os 7 grupos do sorteio). Aqui:

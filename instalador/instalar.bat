@@ -14,7 +14,7 @@ python -m pip install --upgrade pip
 python -m pip install -r app\requirements.txt
 if errorlevel 1 (
   echo.
-  echo Algo deu errado na instalacao. Avise o Claude.
+  echo Algo deu errado na instalacao. Veja a mensagem acima.
   pause
   exit /b 1
 )
