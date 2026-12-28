@@ -168,3 +168,16 @@ def test_notas_de_cada_mapa(tmp_path):
     assert abs(o["dif_mapbiomas"] - (o["acerto_geral"] - m["acerto_geral"])) < 1e-9
     assert o["plantacao_como_mata"] == (0, 0)
     assert estudo.consistencia(con) == {"pares": 1, "iguais": 1, "iguais_mata_ou_nao": 1, "pares_sem_incerto": 1}
+
+
+def test_conectar_ao_mesmo_tempo_nao_falha(tmp_path):
+    """Várias páginas abrindo o banco juntas: antes uma delas caía com "view already exists"."""
+    from concurrent.futures import ThreadPoolExecutor
+    caminho = str(tmp_path / "e.sqlite")
+    estudo.conectar(caminho).close()
+    with ThreadPoolExecutor(8) as ex:
+        list(ex.map(lambda _: estudo.conectar(caminho).close(), range(200)))
+    import os
+    antes = os.path.getmtime(caminho)
+    estudo.conectar(caminho).close()
+    assert os.path.getmtime(caminho) == antes      # abrir não regrava o arquivo

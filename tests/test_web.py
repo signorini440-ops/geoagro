@@ -320,3 +320,33 @@ def test_entradas_estranhas_nao_derrubam(tmp_path, monkeypatch):
         assert pedir("GET", "/", {"Host": "localhost:8000"}) == 200
     finally:
         srv.shutdown()
+
+
+def test_segunda_copia_avisa_e_sai(tmp_path, capsys):
+    srv = web.criar_servidor(0, str(tmp_path))
+    try:
+        porta = srv.server_address[1]
+        if not web._Servidor.allow_reuse_address:
+            assert web.main(["--porta", str(porta), "--pasta", str(tmp_path)]) == 0
+            assert "já está aberto" in capsys.readouterr().out
+    finally:
+        srv.server_close()
+
+
+def test_ficha_guardada_aparece_sem_gerar_de_novo(tmp_path):
+    """Depois de religar o programa, a ficha que já está na pasta aparece pronta (não recomeça do zero)."""
+    import json as _json
+    cod = "SP-3541406-A8C1EAD4E3314CE4BEA1C5D60BE78F49"
+    (tmp_path / f"{cod}.pdf").write_bytes(b"%PDF-1.4")
+    (tmp_path / f"{cod}.json").write_text(_json.dumps({"area_calculada_ha": 965.9, "municipio": "Presidente Prudente",
+                                                       "checagens": [], "avisos": []}), encoding="utf-8")
+    chamadas = []
+    web._trabalhos.pop(cod, None)
+    srv = web.criar_servidor(0, str(tmp_path), gerar=lambda *a: chamadas.append(a))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        corpo = urllib.request.urlopen(f"http://127.0.0.1:{srv.server_address[1]}/ficha?car={cod}").read().decode()
+        assert "Baixar a ficha" in corpo and not chamadas
+    finally:
+        srv.shutdown()
+        web._trabalhos.pop(cod, None)

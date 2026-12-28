@@ -175,6 +175,13 @@ async function abrirCodigo(car, painelTambem, mover){
       desenhar(l[0], mover); guardar({car});
     } else if (painelTambem) {
       escolhido.clearLayers();
+      const id = car.split('-').slice(2).join('');
+      if (id.length < 32) {   // o código do SICAR termina com 32 letras e números
+        mostrarPainel(`<h1>Código incompleto?</h1><div class="cod">${esc(car)}</div>
+          <p>O código do CAR termina com 32 letras e números, e este tem ${id.length}. Confira se copiou o código inteiro.</p>
+          <a href="/">Começar de novo</a>`);
+        return;
+      }
       mostrarPainel(`<h1>Imóvel fora da cópia guardada</h1><div class="cod">${esc(car)}</div>
         <p>Este código não está na cópia do Oeste Paulista. A ficha ainda pode ser feita direto no servidor do CAR.</p>
         <div class="acoes"><a class="botao principal" href="/ficha?car=${encodeURIComponent(car)}">Gerar a ficha e o PRADA</a></div>

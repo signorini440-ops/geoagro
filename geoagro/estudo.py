@@ -117,6 +117,19 @@ JOIN rotulos r2 ON r2.posicao = f2.posicao
 WHERE f1.repeticao = 0;
 """
 
+def _separar_visoes(texto):
+    import re as _re
+    sem_coment = "\n".join(l for l in texto.splitlines() if not l.strip().startswith("--"))
+    out = []
+    for parte in sem_coment.split(";"):
+        m = _re.search(r"CREATE VIEW (\w+) AS", parte)
+        if m:
+            out.append((m.group(1), parte.strip()))
+    return out
+
+
+_VISOES_SQL = _separar_visoes(VISOES)
+
 # Proporção de "mata" segundo a pessoa em cada estrato, e a área de mata estimada.
 SQL_POR_ESTRATO = """
 SELECT e.estrato, e.descricao, e.area_ha,
@@ -139,8 +152,28 @@ def conectar(caminho: str | None = None) -> sqlite3.Connection:
     con.row_factory = sqlite3.Row
     con.executescript(ESQUEMA)
     _migrar(con)
-    con.executescript(VISOES)
+    _visoes(con)
     return con
+
+
+def _visoes(con):
+    """Refaz as visões só quando mudaram, numa transação: várias páginas abrem o banco ao mesmo tempo, e
+    apagar e criar sem trava fazia uma delas falhar ("view already exists")."""
+    def iguais():
+        tem = {r[0]: r[1] for r in con.execute("SELECT name, sql FROM sqlite_master WHERE type = 'view'")}
+        return all(" ".join(tem.get(n, "").split()) == " ".join(q.split()) for n, q in _VISOES_SQL)
+    if iguais():
+        return
+    con.execute("BEGIN IMMEDIATE")
+    try:
+        if not iguais():
+            for n, q in _VISOES_SQL:
+                con.execute(f"DROP VIEW IF EXISTS {n}")
+                con.execute(q)
+        con.execute("COMMIT")
+    except BaseException:
+        con.execute("ROLLBACK")
+        raise
 
 
 def _migrar(con):

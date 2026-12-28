@@ -59,6 +59,25 @@ def iniciar(cod: str, pasta: str, gerar=None) -> dict:
     return _trabalhos[cod]
 
 
+def ja_feita(cod: str, pasta: str, dias: float = 7) -> dict | None:
+    """Ficha guardada na pasta (feita há menos de `dias`), para mostrar depois de o programa ser religado em vez de
+    gerar tudo de novo. None se não houver."""
+    base = os.path.join(pasta, cod)
+    if not (os.path.exists(base + ".pdf") and os.path.exists(base + ".json")):
+        return None
+    if time.time() - os.path.getmtime(base + ".json") > dias * 86400:
+        return None
+    try:
+        with open(base + ".json", encoding="utf-8") as f:
+            d = json.load(f)
+        return {"estado": "pronto", "area": d["area_calculada_ha"],
+                "alertas": [c["nome"] for c in d.get("checagens", []) if c.get("encontrados")],
+                "avisos": list(d.get("avisos", [])), "prada": os.path.exists(base + "-PRADA.docx"),
+                "kml": os.path.exists(base + "-PRADA-areas.kml"), "inicio": os.path.getmtime(base + ".json")}
+    except (OSError, ValueError, KeyError):
+        return None
+
+
 _checagem = {"rodando": False, "erro": ""}
 
 
@@ -498,8 +517,11 @@ def criar_servidor(porta: int, pasta: str, gerar=None, host: str = "127.0.0.1", 
             except (BrokenPipeError, ConnectionResetError):
                 pass
             except Exception:  # noqa: BLE001 — uma página com defeito mostra aviso em vez de cortar a conexão
+                import sys
                 import traceback
+                print(time.strftime("%d/%m/%Y %H:%M:%S"), self.command, self.path[:200], file=sys.stderr)
                 traceback.print_exc()
+                sys.stderr.flush()
                 try:
                     self._enviar(_aviso("Algo deu errado nesta página. Tente de novo; se continuar, avise."), status=500)
                 except OSError:
@@ -640,6 +662,8 @@ def criar_servidor(porta: int, pasta: str, gerar=None, host: str = "127.0.0.1", 
                 for cod in cods:
                     with _trava:
                         t = _trabalhos.get(cod)
+                        if not t and (f := ja_feita(cod, pasta)):
+                            t = _trabalhos[cod] = f
                     if not t or (de_novo and t["estado"] == "erro"):
                         iniciar(cod, pasta, gerar)
                 if de_novo:   # endereço limpo: senão a página, ao se atualizar, tentaria os que falham para sempre
@@ -660,6 +684,10 @@ def criar_servidor(porta: int, pasta: str, gerar=None, host: str = "127.0.0.1", 
                     return self._enviar(tela.montar(_inicio(msg), busca=texto), status=400)
                 with _trava:
                     t = _trabalhos.get(cod)
+                    if not t and not q.get("de_novo"):
+                        t = ja_feita(cod, pasta)
+                        if t:
+                            _trabalhos[cod] = t
                 if not t or (q.get("de_novo") and t["estado"] != "gerando"):
                     t = iniciar(cod, pasta, gerar)
                 if q.get("de_novo"):  # endereço limpo: recarregar não começa outra vez
@@ -684,7 +712,14 @@ def criar_servidor(porta: int, pasta: str, gerar=None, host: str = "127.0.0.1", 
         def log_message(self, fmt, *args):
             pass
 
-    return ThreadingHTTPServer((host, porta), Pagina)
+    return _Servidor((host, porta), Pagina)
+
+
+class _Servidor(ThreadingHTTPServer):
+    daemon_threads = True
+    # No Windows, "reusar endereço" deixa dois programas ouvirem a mesma porta ao mesmo tempo (abrir o GeoAgro duas
+    # vezes): as páginas iam ora para um, ora para o outro. Lá fica desligado; a 2ª cópia avisa e sai.
+    allow_reuse_address = os.name != "nt"
 
 
 def main(argv=None):
@@ -693,10 +728,22 @@ def main(argv=None):
     ap.add_argument("--pasta", default="fichas_web")
     ap.add_argument("--host", default="127.0.0.1", help="use 0.0.0.0 para abrir na rede")
     a = ap.parse_args(argv)
-    srv = criar_servidor(a.porta, a.pasta, host=a.host)
+    import faulthandler
+    import sys
+    faulthandler.enable()          # se o Python cair por dentro, o motivo vai para a saída de erros
+    try:
+        srv = criar_servidor(a.porta, a.pasta, host=a.host)
+    except OSError:
+        print(f"O GeoAgro já está aberto em http://localhost:{a.porta} (ou outro programa usa a porta {a.porta}).")
+        return 0
     print(f"Abra http://localhost:{a.porta} no navegador (Ctrl+C para sair)")
-    srv.serve_forever()
+    print(time.strftime("%d/%m/%Y %H:%M:%S"), "programa ligado", file=sys.stderr, flush=True)
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
