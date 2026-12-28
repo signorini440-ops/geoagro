@@ -79,16 +79,29 @@ Mais consultas, com o resultado de cada uma: [docs/consultas-sql.md](docs/consul
 
 ## Como rodar
 
-Python 3.12 ou mais novo.
+Precisa do Python 3.12 ou mais novo. Primeiro baixe o projeto: no GitHub, botão **Code**, depois **Download ZIP**, e extraia o arquivo.
+
+No Windows, sem usar o terminal: na pasta `instalador`, dê dois cliques em `instalar.bat` (só na primeira vez) e depois em `abrir Ficha Rural.bat`. O site abre em http://localhost:8000.
+
+Pelo terminal, os comandos só funcionam dentro da pasta do projeto, a que tem o `requirements.txt`:
 
 ```bash
-pip install -r requirements.txt
-python -m geoagro SP-3541406-A8C1EAD4E3314CE4BEA1C5D60BE78F49 -o saida   # ficha de um imóvel
-python -m geoagro.web --porta 8000                                     # site em http://localhost:8000
-python -m pytest -q tests                                              # 78 testes, sem internet
+cd ficha-rural-main
+python -m pip install -r requirements.txt
+
+# site em http://localhost:8000
+python -m geoagro.web --porta 8000
+
+# ficha de um imóvel
+python -m geoagro SP-3541406-A8C1EAD4E3314CE4BEA1C5D60BE78F49 -o saida
+
+# 78 testes, sem internet (2 são pulados sem o requirements-estudo.txt)
+python -m pytest -q tests
 ```
 
-O MapBiomas não é baixado sozinho. Os mapas de 2008 e 2025 do Estado de SP vêm da [plataforma do MapBiomas](https://brasil.mapbiomas.org) e ficam em `dados/mapbiomas/` (ou na pasta da variável `GEOAGRO_MAPBIOMAS`). Para remontar o estudo e o banco regional: `pip install -r requirements-estudo.txt`, depois `python -m geoagro.bases preparar`, `python -m geoagro.regiao` e `python -m geoagro.mapa_s2 tudo`.
+O MapBiomas não é baixado sozinho. Os mapas de 2008 e 2025 do Estado de SP vêm da [plataforma do MapBiomas](https://brasil.mapbiomas.org) e ficam em `dados/mapbiomas/` (ou na pasta da variável `GEOAGRO_MAPBIOMAS`).
+
+**O que não está no repositório:** os bancos `estudo.sqlite` (com as respostas que marquei nos pontos) e `regiao.sqlite`. Sem o `estudo.sqlite`, a ficha sai sem a margem de erro da mata, e não dá para recalcular as notas dos mapas nem treinar de novo o mapa próprio. O código do estudo está em `geoagro/estudo.py` e `geoagro/mapa_s2.py`, e os resultados em [docs/estudo-da-mata.md](docs/estudo-da-mata.md).
 
 ## Organização do código
 

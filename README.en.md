@@ -55,16 +55,29 @@ Full method and limitations (in Portuguese): [docs/estudo-da-mata.md](docs/estud
 
 ## Running
 
-Python 3.12 or newer.
+You need Python 3.12 or newer. First download the project: on GitHub, click **Code**, then **Download ZIP**, and extract the file.
+
+On Windows, without a terminal: in the `instalador` folder, double-click `instalar.bat` (first time only) and then `abrir Ficha Rural.bat`. The web app opens at http://localhost:8000.
+
+In a terminal, the commands only work inside the project folder, the one with `requirements.txt`:
 
 ```bash
-pip install -r requirements.txt
-python -m geoagro SP-3541406-A8C1EAD4E3314CE4BEA1C5D60BE78F49 -o saida   # one property report
-python -m geoagro.web --porta 8000                                     # web app at http://localhost:8000
-python -m pytest -q tests                                              # 78 tests, no internet needed
+cd ficha-rural-main
+python -m pip install -r requirements.txt
+
+# web app at http://localhost:8000
+python -m geoagro.web --porta 8000
+
+# one property report
+python -m geoagro SP-3541406-A8C1EAD4E3314CE4BEA1C5D60BE78F49 -o saida
+
+# 78 tests, no internet needed (2 are skipped without requirements-estudo.txt)
+python -m pytest -q tests
 ```
 
 MapBiomas rasters are not downloaded automatically. The 2008 and 2025 maps for São Paulo state come from the [MapBiomas platform](https://brasil.mapbiomas.org) and go in `dados/mapbiomas/` (or the folder set by `GEOAGRO_MAPBIOMAS`).
+
+**Not in the repository:** the databases `estudo.sqlite` (with my labels for the points) and `regiao.sqlite`. Without `estudo.sqlite`, the report comes out without the forest margin of error, and the map scores cannot be recalculated nor the Sentinel-2 map retrained. The study code is in `geoagro/estudo.py` and `geoagro/mapa_s2.py`, and the results in [docs/estudo-da-mata.md](docs/estudo-da-mata.md) (in Portuguese).
 
 ## Limitations
 
