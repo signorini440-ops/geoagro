@@ -328,7 +328,7 @@ def test_segunda_copia_avisa_e_sai(tmp_path, capsys):
         porta = srv.server_address[1]
         if not web._Servidor.allow_reuse_address:
             assert web.main(["--porta", str(porta), "--pasta", str(tmp_path)]) == 0
-            assert "já está aberto" in capsys.readouterr().out
+            assert "já está aberta" in capsys.readouterr().out
     finally:
         srv.server_close()
 
