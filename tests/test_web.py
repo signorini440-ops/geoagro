@@ -253,6 +253,8 @@ def test_cinco_areas_e_arquivos_da_tela(tmp_path):
         assert "WorldCover" in texto and "Inventário Florestal de SP" in texto
         assert texto.count("<input type=\"radio\"") == 2     # só liga o que já existe
         assert _get(base + "/estatico/..%2Fweb.py")[0] == 404
+        # sem isto a Esri manda um quadro cinza onde não tem foto de perto (44% dos pontos do estudo)
+        assert b"?blankTile=false" in _get(base + "/estatico/app.js")[1]
     finally:
         srv.shutdown()
 

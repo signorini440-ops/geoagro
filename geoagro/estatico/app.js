@@ -18,8 +18,30 @@ function guardar(mais){
 // ---------------------------------------------------------------- mapa
 const mapa = L.map('mapa', {zoomControl: false}).setView(vista.lat ? [vista.lat, vista.lng] : [-22.12, -51.39], vista.z || 9);
 L.control.zoom({position: 'topright', zoomInTitle: 'Aproximar', zoomOutTitle: 'Afastar'}).addTo(mapa);
+// A Esri não tem foto de perto em todo lugar. Com blankTile=false ela recusa o quadro que falta (em vez de mandar
+// um cinza escrito "Map data not yet available") e aqui ele é trocado pelo pedaço ampliado do nível anterior.
+const Satelite = L.TileLayer.extend({
+  createTile(c, pronto){
+    const quadro = document.createElement('div'), img = document.createElement('img'), lado = this.getTileSize().x;
+    const zReal = this._getZoomForUrl();
+    let sobe = 0;
+    quadro.style.overflow = 'hidden';
+    img.alt = '';
+    const pedir = () => {
+      const f = 2 ** sobe, t = lado * f;
+      img.style.cssText = `position:absolute;max-width:none;width:${t}px;height:${t}px;left:${-(((c.x % f) + f) % f) * lado}px;top:${-(c.y % f) * lado}px`;
+      img.src = L.Util.template(this._url, {z: zReal - sobe, x: Math.floor(c.x / f), y: Math.floor(c.y / f)});
+    };
+    img.onload = () => pronto(null, quadro);
+    img.onerror = () => { if (sobe < 4 && zReal - sobe > 1) { sobe++; pedir(); } else pronto(new Error('sem foto'), quadro); };
+    pedir();
+    quadro.appendChild(img);
+    return quadro;
+  },
+  _abortLoading(){},          // o original espera que o quadro seja a própria <img>
+});
 const fundos = {
-  satelite: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+  satelite: new Satelite('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}?blankTile=false',
     {maxZoom: 20, maxNativeZoom: marcando ? 18 : 19, attribution: 'Imagem: Esri, Maxar, Earthstar Geographics'}),
   ruas: L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',
     {maxZoom: 20, maxNativeZoom: 19, attribution: '&copy; OpenStreetMap'}),
