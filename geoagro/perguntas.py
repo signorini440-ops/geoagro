@@ -1,7 +1,7 @@
 """Perguntas ao banco de dados, em SQL: as prontas e as que a pessoa escreve.
 
 O banco é o do estudo (estudo.sqlite). As cópias do CAR e do PRODES são GeoPackage, que é SQLite por dentro, e entram
-juntas com ATTACH, como `car` e `prodes`. Tudo abre só para leitura, só SELECT é aceito e uma consulta longa é parada.
+juntas com ATTACH, como `car` e `prodes`; o banco regional dos imóveis (regiao.py) entra como `regiao`. Tudo abre só para leitura, só SELECT é aceito e uma consulta longa é parada.
 """
 from __future__ import annotations
 
@@ -71,6 +71,85 @@ ORDER BY pct_concorda DESC"""),
        CASE igual WHEN 1 THEN 'sim' ELSE 'não' END AS igual
 FROM v_consistencia
 ORDER BY igual, ponto_id"""),
+    ("perda_imoveis", "Quais imóveis perderam mais mata desde 2008?",
+     "Pelo MapBiomas de 2008 e de 2025, com o desmatamento que o PRODES achou dentro do imóvel e os embargos. "
+     "É sinal para conferir, não prova: o mapa erra e parte da perda pode ser legal.",
+     """SELECT cod_imovel, municipio, ROUND(area_calculada_ha) AS area_ha,
+       ROUND(mata_mapbiomas_2008_ha, 1) AS mata_2008_ha,
+       ROUND(mata_mapbiomas_2025_ha, 1) AS mata_2025_ha,
+       ROUND(mata_mapbiomas_2008_ha - mata_mapbiomas_2025_ha, 1) AS perda_ha,
+       COALESCE(prodes_desde_2008_ha, 0) AS prodes_ha, embargos
+FROM regiao.v_imovel
+WHERE mata_mapbiomas_2008_ha - mata_mapbiomas_2025_ha > 0
+ORDER BY perda_ha DESC
+LIMIT 30"""),
+    ("perda_municipios", "Em quais municípios a mata mais mudou desde 2008?",
+     "Mata do MapBiomas em 2008 e 2025 dentro dos imóveis do CAR, somada na união dos imóveis "
+     "(a parte em que dois cadastros se sobrepõem conta uma vez só).",
+     """SELECT a.municipio, a.imoveis,
+       ROUND(a.mata_ha) AS mata_2008_ha, ROUND(b.mata_ha) AS mata_2025_ha,
+       ROUND(b.mata_ha - a.mata_ha) AS mudanca_ha,
+       (SELECT ROUND(SUM(p.desmate_ha), 1) FROM regiao.prodes_imovel p
+          JOIN regiao.imoveis i ON i.cod_imovel = p.cod_imovel WHERE i.municipio = a.municipio) AS prodes_ha
+FROM regiao.municipios a
+JOIN regiao.municipios b ON b.municipio = a.municipio AND b.mapa = 'mapbiomas_2025'
+WHERE a.mapa = 'mapbiomas_2008'
+ORDER BY mudanca_ha"""),
+    ("mata_municipios", "Quanta mata cada mapa vê em cada município?",
+     "Percentual da área dos imóveis do CAR que cada mapa chama de mata, contando a sobreposição uma vez só. "
+     "Nos municípios da borda da região, o percentual vale só para a parte dentro da região.",
+     """SELECT municipio, MAX(imoveis) AS imoveis, ROUND(MAX(area_uniao_ha)) AS area_ha,
+       MAX(CASE mapa WHEN 'mapbiomas_2025' THEN ROUND(pct, 1) END) AS mapbiomas,
+       MAX(CASE mapa WHEN 'worldcover_2021' THEN ROUND(pct, 1) END) AS worldcover,
+       MAX(CASE mapa WHEN 'io_lulc_2024' THEN ROUND(pct, 1) END) AS esri,
+       MAX(CASE mapa WHEN 'hansen_2024' THEN ROUND(pct, 1) END) AS hansen,
+       MAX(CASE mapa WHEN 'altura_meta' THEN ROUND(pct, 1) END) AS altura_meta,
+       MAX(CASE mapa WHEN 'inventario_sp_2020' THEN ROUND(pct, 1) END) AS inventario_sp
+FROM regiao.municipios
+GROUP BY municipio
+ORDER BY area_ha DESC"""),
+    ("sobreposicao", "Quanto os cadastros do CAR se sobrepõem?",
+     "Soma das áreas dos imóveis contra a área que eles cobrem de fato. A diferença é sobreposição entre cadastros.",
+     """SELECT municipio, imoveis, ROUND(area_soma_ha) AS soma_dos_imoveis_ha,
+       ROUND(area_uniao_ha) AS area_coberta_ha,
+       ROUND(100.0 * (area_soma_ha - area_uniao_ha) / area_uniao_ha, 1) AS sobreposicao_pct
+FROM regiao.municipios
+WHERE mapa = 'mapbiomas_2025'
+ORDER BY sobreposicao_pct DESC"""),
+    ("discordancia_imoveis", "Em quais imóveis os mapas mais discordam?",
+     "Imóveis de 50 ha ou mais com a maior distância entre o mapa que vê mais mata e o que vê menos. "
+     "Ficam fora os imóveis na borda da região, que os mapas cobrem só em parte.",
+     """SELECT m.cod_imovel, i.municipio, ROUND(i.area_calculada_ha) AS area_ha,
+       ROUND(MIN(m.pct), 1) AS menor_pct, ROUND(MAX(m.pct), 1) AS maior_pct,
+       ROUND(MAX(m.pct) - MIN(m.pct), 1) AS diferenca_pontos,
+       GROUP_CONCAT(m.mapa || ' ' || ROUND(m.pct), ', ') AS cada_mapa
+FROM regiao.mata_imovel m JOIN regiao.imoveis i ON i.cod_imovel = m.cod_imovel
+WHERE m.mapa <> 'mapbiomas_2008' AND i.area_calculada_ha >= 50
+GROUP BY m.cod_imovel
+HAVING COUNT(*) = 6 AND MIN(m.coberto_pct) >= 95   -- fora: imóveis na borda da região, cobertos só em parte
+ORDER BY diferenca_pontos DESC
+LIMIT 30"""),
+    ("pouca_mata", "Quantos imóveis têm menos de 20% de mata em todos os mapas?",
+     "Por município, imóveis em que nenhum dos 6 mapas chega a 20% de mata. A Reserva Legal pede 20%, "
+     "mas há regras diferentes para imóveis pequenos e para desmatamento antigo: é sinal para conferir.",
+     """WITH maior AS (
+  SELECT cod_imovel, MAX(pct) AS maior_pct, COUNT(*) AS mapas, MIN(coberto_pct) AS coberto
+  FROM regiao.mata_imovel WHERE mapa <> 'mapbiomas_2008' GROUP BY cod_imovel)
+SELECT i.municipio, COUNT(*) AS imoveis,
+       SUM(maior.maior_pct < 20) AS abaixo_de_20_em_todos,
+       ROUND(100.0 * SUM(maior.maior_pct < 20) / COUNT(*), 1) AS pct_dos_imoveis
+FROM regiao.imoveis i JOIN maior ON maior.cod_imovel = i.cod_imovel AND maior.mapas = 6 AND maior.coberto >= 95
+GROUP BY i.municipio
+ORDER BY abaixo_de_20_em_todos DESC"""),
+    ("embargos", "Quais imóveis têm embargo?",
+     "Embargos do Ibama e do ICMBio que tocam imóveis do CAR da região. O nome do autuado não entra no banco.",
+     """SELECT e.orgao, e.numero, e.data, i.cod_imovel, i.municipio, ROUND(i.area_calculada_ha) AS area_ha,
+       ROUND(v.mata_mapbiomas_2025_ha, 1) AS mata_2025_ha, COALESCE(v.prodes_desde_2008_ha, 0) AS prodes_ha
+FROM regiao.embargo_imovel ei
+JOIN regiao.embargos e ON e.id = ei.embargo_id
+JOIN regiao.imoveis i ON i.cod_imovel = ei.cod_imovel
+JOIN regiao.v_imovel v ON v.cod_imovel = i.cod_imovel
+ORDER BY e.data DESC"""),
     ("car_municipios", "Quantos imóveis do CAR há em cada município?",
      "Na cópia do CAR guardada neste computador (Oeste Paulista).",
      """SELECT municipio, COUNT(*) AS imoveis,
@@ -98,6 +177,11 @@ ORDER BY pontos DESC
 LIMIT 20"""),
 ]
 POR_CHAVE = {k: (t, d, s) for k, t, d, s in PRONTAS}
+GRUPOS = [("Os 300 pontos do estudo", ["concordancia", "mata_por_grupo", "discordia", "respostas", "acerto_por_mapa",
+                                       "repetidos", "pontos_imoveis"]),
+          ("Os 59 mil imóveis e os municípios", ["perda_imoveis", "perda_municipios", "mata_municipios", "sobreposicao",
+                                                 "discordancia_imoveis", "pouca_mata", "embargos"]),
+          ("Cópias do CAR e do PRODES", ["car_municipios", "prodes_anos"])]
 
 TABELAS = [
     ("pontos", "os 300 pontos sorteados: id, lon, lat, estrato (grupo), classe_mb, classe_mb_2008, cod_imovel, municipio"),
@@ -109,6 +193,14 @@ TABELAS = [
     ("v_consistencia", "visão: pontos repetidos e as duas respostas"),
     ("car.car", "imóveis do CAR da região: cod_imovel, municipio, area, m_fiscal, status_imovel, condicao"),
     ("prodes.prodes", "desmatamento do PRODES na região: year, area_km, bioma, image_date"),
+    ("regiao.imoveis", "os 59 mil imóveis: cod_imovel, municipio, area_declarada_ha, area_calculada_ha, modulos_fiscais, situacao"),
+    ("regiao.mata_imovel", "mata de cada mapa em cada imóvel: cod_imovel, mapa (inclui mapbiomas_2008), mata_ha, pct, coberto_pct"),
+    ("regiao.prodes_imovel", "desmatamento do PRODES dentro de cada imóvel: cod_imovel, ano, bioma, desmate_ha"),
+    ("regiao.embargos", "embargos Ibama e ICMBio da região, sem nome nem CPF: id, orgao, numero, data, municipio, lon, lat"),
+    ("regiao.embargo_imovel", "qual embargo toca qual imóvel: embargo_id, cod_imovel"),
+    ("regiao.municipios", "por município e mapa, na união dos imóveis: imoveis, area_soma_ha, area_uniao_ha, mata_ha, pct"),
+    ("regiao.v_imovel", "visão: uma linha por imóvel com a mata de cada mapa, PRODES e embargos lado a lado"),
+    ("regiao.sobre", "quando o banco regional foi montado e o que falta (mata declarada no CAR: pendente)"),
 ]
 
 _PERMITIDO = {sqlite3.SQLITE_SELECT, sqlite3.SQLITE_READ, sqlite3.SQLITE_FUNCTION}
@@ -131,7 +223,8 @@ def conectar() -> sqlite3.Connection:
     """Banco do estudo só para leitura, com o CAR e o PRODES juntos. Cria as visões antes, se faltarem."""
     estudo.conectar().close()            # garante tabelas e visões no arquivo
     con = sqlite3.connect(_ro(estudo.arquivo()), uri=True, timeout=10)
-    for nome, arq in (("car", fontes._copia_car()), ("prodes", _copia_prodes())):
+    from . import regiao
+    for nome, arq in (("car", fontes._copia_car()), ("prodes", _copia_prodes()), ("regiao", regiao.arquivo())):
         if arq and os.path.exists(arq):
             con.execute("ATTACH DATABASE ? AS " + nome, (_ro(arq),))
     con.set_authorizer(_autorizar)
@@ -201,8 +294,9 @@ def pagina(chave: str = "", sql: str = "") -> str:
     titulo, descricao = "Sua pergunta", ""
     if chave in POR_CHAVE and not sql:
         titulo, descricao, sql = POR_CHAVE[chave]
-    lista = "".join(f'<li><a href="/perguntas?p={k}"{" aria-current=true" if k == chave and sql == s else ""}>{html.escape(t)}</a></li>'
-                    for k, t, _, s in PRONTAS)
+    item = lambda k: (f'<li><a href="/perguntas?p={k}"{" aria-current=true" if k == chave and sql == POR_CHAVE[k][2] else ""}>'  # noqa: E731
+                      f"{html.escape(POR_CHAVE[k][0])}</a></li>")
+    lista = "".join(f'<li class="grupo">{html.escape(g)}<ul>{"".join(item(k) for k in ks)}</ul></li>' for g, ks in GRUPOS)
     try:
         r = executar(sql)
         if r["linhas"]:

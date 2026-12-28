@@ -81,7 +81,7 @@ def test_perguntas_so_leem(tmp_path, monkeypatch):
     con = estudo.conectar(str(tmp_path / "e.sqlite"))
     assert con.execute("SELECT COUNT(*) FROM pontos").fetchone()[0] == 20
     for k, _, _, sql in perguntas.PRONTAS:          # as prontas que não dependem do CAR e do PRODES rodam
-        if "car." not in sql and "prodes." not in sql:
+        if "car." not in sql and "prodes." not in sql and "regiao." not in sql:
             perguntas.executar(sql)
 
 
@@ -113,3 +113,29 @@ def test_paginas_mapas_e_perguntas(tmp_path, monkeypatch):
         assert c.decode("utf-8-sig").splitlines()[0] == "id;lat"
     finally:
         srv.shutdown()
+
+
+def test_mata_por_imovel_e_municipio_sem_contar_sobreposicao(tmp_path, monkeypatch):
+    import geopandas as gpd
+    from shapely.geometry import box
+    from geoagro import regiao
+    _copia_falsa(tmp_path, monkeypatch)              # oeste (-51.01 a -51.005) mata; faixa norte sem dado
+    oeste = box(-51.0095, -21.9995, -51.0055, -21.9915)
+    leste = box(-51.0045, -21.9995, -51.0005, -21.9915)
+    g = gpd.GeoDataFrame({"cod_imovel": ["A", "B", "C"]}, geometry=[oeste, leste, oeste], crs=4326)
+    f, c = regiao._fracao(bases.copia("worldcover_2021"), g)
+    assert f[0] > 0.97 and f[1] < 0.03 and c[0] > 0.97
+    norte = gpd.GeoDataFrame({"cod_imovel": ["N"]}, geometry=[box(-51.0095, -21.9998, -51.0055, -21.9902)], crs=4326)
+    f, c = regiao._fracao(bases.copia("worldcover_2021"), norte)
+    assert 0.8 < c[0] < 0.95 and f[0] > 0.97       # a parte sem dado sai da conta e fica marcada como não coberta
+    g["municipio"] = "X"
+    g["area_calc"] = g.to_crs(regiao.ALBERS).area / 1e4
+    linhas = regiao._municipios(g, {"worldcover_2021": bases.copia("worldcover_2021")}, log=lambda *_: None)
+    (_, _, n, soma, uniao, mata, pct), = linhas
+    assert n == 3 and abs(soma - g.area_calc.sum()) < 0.2 and abs(uniao - g.area_calc[:2].sum()) < 0.2
+    assert abs(mata - g.area_calc[0]) < 0.1 * g.area_calc[0]   # o imóvel C repete o A e não soma mata de novo
+
+
+def test_toda_pergunta_pronta_esta_em_um_grupo():
+    nos_grupos = [k for _, ks in perguntas.GRUPOS for k in ks]
+    assert sorted(nos_grupos) == sorted(perguntas.POR_CHAVE) and len(nos_grupos) == len(set(nos_grupos))
